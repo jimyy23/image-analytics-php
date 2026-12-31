@@ -74,6 +74,12 @@
             <button name="action" value="upload">Upload</button>
         </form>
         <p class="hint">JPEG, PNG or WebP up to 5 MiB.</p>
+        <div class="actions crop-actions">
+            <button class="outline" type="button" id="take-screenshot">Take screenshot</button>
+            <button class="outline" type="button" id="crop-file" disabled>Crop selected file</button>
+        </div>
+        <p id="crop-status" class="hint" role="status"></p>
+        <?php require __DIR__ . "/crop-dialog.php"; ?>
         <?php if ($errorMessage && ($_POST['action'] ?? '') === 'upload'): ?><p class="error" role="alert"><?= escape($errorMessage) ?></p><?php endif ?>
     </section>
     <?php if ($images): ?>

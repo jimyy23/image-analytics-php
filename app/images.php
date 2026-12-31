@@ -111,27 +111,16 @@ function upload_image(PDO $db, array $config, array $file, mixed $title): string
         throw new DomainException('Use an image up to 6,000 pixels per side and 12 megapixels.');
     }
 
-    $bitmap = @imagecreatefromstring(file_get_contents($tmp));
-    if ($bitmap === false) {
-        throw new DomainException('The image could not be decoded.');
+    require_once __DIR__ . '/sanitize-image.php';
+    $original = file_get_contents($tmp);
+    if ($original === false) {
+        throw new DomainException('The image could not be read.');
     }
-
-    // Encode only decoded pixels to strip application data, trailing bytes and metadata.
-    imagesavealpha($bitmap, true);
-    ob_start();
-    try {
-        $encoded = match ($mime) {
-            'image/jpeg' => imagejpeg($bitmap, null, 90),
-            'image/png' => imagepng($bitmap),
-            'image/webp' => imagewebp($bitmap, null, 90),
-        };
-        $data = ob_get_contents();
-    } finally {
-        ob_end_clean();
+    $data = sanitize_image($original, $mime);
+    if (strlen($data) > $limit) {
+        throw new DomainException('The clean PNG exceeds 5 MiB. Try cropping the image or using a smaller file.');
     }
-    if (!$encoded || !$data || strlen($data) > $limit) {
-        throw new DomainException('The processed image exceeds 5 MiB or could not be saved.');
-    }
+    $mime = 'image/png';
 
     $id = bin2hex(random_bytes(16));
     $name = text_value($title, 180) ?: text_value($file['name'] ?? '', 180);

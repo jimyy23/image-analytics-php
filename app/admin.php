@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 defined('IMAGE_ANALYTICS') || exit;
 
-header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src blob:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
 header('Referrer-Policy: same-origin');
 header('X-Frame-Options: DENY');
-header('Permissions-Policy: publickey-credentials-create=(self), publickey-credentials-get=(self)');
+header('Permissions-Policy: publickey-credentials-create=(self), publickey-credentials-get=(self), display-capture=(self)');
 if ($https) {
     header('Strict-Transport-Security: max-age=31536000');
 }
