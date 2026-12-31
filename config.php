@@ -12,7 +12,9 @@ return [
     'db_name' => getenv('DB_NAME') ?: '',
     'db_user' => getenv('DB_USER') ?: '',
     'db_password' => getenv('DB_PASSWORD') ?: '',
-    'default_source' => (string) getenv('APP_DEFAULT_SOURCE'),
     'trusted_tls_proxy' => getenv('APP_TRUSTED_TLS_PROXY') === '1',
     'cloudflare' => getenv('APP_CLOUDFLARE') === '1',
+    'upload_dir' => getenv('APP_UPLOAD_DIR') ?: __DIR__ . '/uploads',
+    'dataset_dir' => getenv('APP_DATASET_DIR') ?: __DIR__ . '/network-data',
+    'country_database' => getenv('APP_COUNTRY_DATABASE') ?: '',
 ];

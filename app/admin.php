@@ -61,21 +61,30 @@ if ($path === "$admin/passkey") {
 }
 
 require __DIR__ . '/images.php';
+require __DIR__ . '/visitors.php';
+require __DIR__ . '/network.php';
+require __DIR__ . '/analytics.php';
 if ($path === "$admin/preview") {
     if (!$authenticated || $method !== 'GET') {
         stop(403);
     }
     session_write_close();
-    $find = $db->prepare('SELECT mime, data FROM images WHERE id = ?');
-    $find->execute([image_id($_GET['id'] ?? null)]);
+    $id = image_id($_GET['id'] ?? null);
+    $db->beginTransaction();
+    $find = $db->prepare('SELECT mime FROM images WHERE id = ? LOCK IN SHARE MODE');
+    $find->execute([$id]);
     $preview = $find->fetch(PDO::FETCH_ASSOC);
     if (!$preview) {
         stop(403);
     }
-    send_image($preview, $method);
+    $file = open_image($config, $id);
+    $db->commit();
+    send_image($preview['mime'], $file, $method);
 }
 
 $errorMessage = '';
+$notice = $_SESSION['notice'] ?? '';
+unset($_SESSION['notice']);
 if ($method === 'POST') {
     if (!$authenticated || $path !== $admin) {
         stop(403);
@@ -91,7 +100,7 @@ if ($method === 'POST') {
             exit;
         case 'upload':
             try {
-                $id = upload_image($db, $_FILES['image'] ?? [], $_POST['title'] ?? '');
+                $id = upload_image($db, $config, $_FILES['image'] ?? [], $_POST['title'] ?? '');
                 header('Location: ' . $admin . '?image=' . $id, true, 303);
                 exit;
             } catch (DomainException $error) {
@@ -99,9 +108,42 @@ if ($method === 'POST') {
                 http_response_code(422);
             }
             break;
+        case 'sources':
+            $id = image_id($_POST['image'] ?? null);
+            try {
+                save_image_sources($db, $id, $_POST['sources'] ?? null, ($_POST['require_source'] ?? '') === '1');
+                $_SESSION['notice'] = 'Source settings saved.';
+                header('Location: ' . $admin . '?image=' . $id, true, 303);
+                exit;
+            } catch (DomainException $error) {
+                $errorMessage = $error->getMessage();
+                $_GET['image'] = $id;
+                http_response_code(422);
+            }
+            break;
+        case 'update_network':
+            require __DIR__ . '/update-network.php';
+            session_write_close();
+            ignore_user_abort(true);
+            set_time_limit(360);
+            try {
+                update_network($db, $config);
+            } catch (Throwable $error) {
+                $errorMessage = get_class($error) === RuntimeException::class || $error instanceof DatasetTransferException
+                    ? $error->getMessage() : 'Network update failed. The previous data remains active.';
+                unset($_GET['image']);
+                http_response_code(503);
+                error_log('Image Analytics network update failed: ' . get_class($error) . ':' . $error->getLine());
+            }
+            if ($errorMessage === '') {
+                header('Location: ' . $admin . '?network=1#network-data', true, 303);
+                exit;
+            }
+            break;
         case 'delete':
-            $delete = $db->prepare('DELETE FROM images WHERE id = ?');
-            $delete->execute([image_id($_POST['image'] ?? null)]);
+            if (!delete_image($db, $config, image_id($_POST['image'] ?? null))) {
+                $_SESSION['notice'] = 'The image was removed from the site. Its private file could not be deleted.';
+            }
             header('Location: ' . $admin, true, 303);
             exit;
         default:
@@ -114,9 +156,7 @@ session_write_close();
 $image = null;
 $requests = [];
 $images = [];
-$filter = null;
-$older = null;
-$before = $_GET['before'] ?? '';
+
 if ($authenticated) {
     if (isset($_GET['image'])) {
         $selected = image_id($_GET['image']);
@@ -127,33 +167,13 @@ if ($authenticated) {
             stop(403);
         }
 
-        $query = 'SELECT id, requested_at, source, ip, user_agent, referrer FROM image_requests WHERE image_id = ?';
-        $parameters = [$selected];
-        if (array_key_exists('source', $_GET)) {
-            if (!is_string($_GET['source'])) {
-                stop(403);
-            }
-            $filter = text_value($_GET['source'], 120);
-            $query .= ' AND source = ?';
-            $parameters[] = $filter;
-        }
-        if ($before !== '') {
-            if (!is_string($before) || !preg_match('/\A[1-9][0-9]{0,18}\z/D', $before)) {
-                stop(403);
-            }
-            $query .= ' AND id < ?';
-            $parameters[] = $before;
-        }
-        $logs = $db->prepare($query . ' ORDER BY id DESC LIMIT 101');
-        $logs->execute($parameters);
-        $requests = $logs->fetchAll(PDO::FETCH_ASSOC);
-        if (count($requests) > 100) {
-            array_pop($requests);
-            $older = $admin . '?' . http_build_query(
-                ['image' => $selected, 'source' => $filter, 'before' => end($requests)['id']], '', '&', PHP_QUERY_RFC3986
-            );
-        }
+        [$sourceRequired, $allowedSources] = image_source_settings($db, $selected);
+        $filters = analytics_filters();
+        [$requests, $distinct, $previous, $next] = analytics($db, $selected, $filters, $admin);
     } else {
+        $datasetStatus = $db->query('SELECT build_id, country_build, installed_at FROM network_dataset WHERE singleton = 1')
+            ->fetch(PDO::FETCH_ASSOC);
+        $globalVisitors = (int) $db->query('SELECT COUNT(DISTINCT visitor_id) FROM visitor_images')->fetchColumn();
         $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1_000_000]]);
         if ($page === false) {
             stop(403);

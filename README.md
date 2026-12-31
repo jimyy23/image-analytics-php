@@ -1,10 +1,11 @@
 # Image Analytics
 
-Host JPEG, PNG, and WebP images and see when clients request them. A single administrator uses a passkey to upload, share, filter request history by UTM source, and delete images.
+Host JPEG, PNG, and WebP images and see which IP addresses request them. A single administrator uses a passkey to upload, share, filter request history by UTM source, and delete images.
 
-- Public image links work in Markdown and HTML. Each successful GET or HEAD at the origin records UTC time, UTM source, client address, user agent and referrer.
-- Private previews leave tracking counts alone. Image bytes and logs live in MySQL. Deletion removes both together.
+- Public image links work in Markdown and HTML. Each successful GET or HEAD at the origin updates an image and source association for a canonical IP address.
+- Private previews leave analytics unchanged. Image bytes live on a private filesystem and MySQL stores metadata and deduplicated visitor analytics.
 - Images are re-encoded from pixels. Uploads accept up to 5 MiB and 12 megapixels.
+- The admin can fetch OpenASN builds, refresh visitors, and filter by source, network type, ASN and country.
 
 Use [Docker Compose or the DirectAdmin ZIP](DEPLOYMENT.md) to deploy. The shared-hosting release includes production PHP dependencies.
 
@@ -20,3 +21,5 @@ NODE_PATH=/tmp/image-analytics-test/node_modules \
 ```
 
 Set `TEST_ORIGIN` and `TEST_ADMIN_PATH` to override `http://localhost:8080` and `/admin`. Set `TEST_SELF_SIGNED=1` only when exercising a local self-signed HTTPS deployment.
+
+Set `TEST_FETCH_OPENASN=1` to exercise the live updater in the browser suite. It downloads the current build from GitHub.

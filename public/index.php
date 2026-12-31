@@ -9,7 +9,7 @@ no_cache();
 
 try {
     $config = require $private . '/config.php';
-    [$path] = explode('?', $_SERVER['REQUEST_URI'] ?? '/', 2);
+    [$path, $query] = array_pad(explode('?', $_SERVER['REQUEST_URI'] ?? '/', 2), 2, '');
     $method = $_SERVER['REQUEST_METHOD'] ?? '';
     $admin = $config['admin_path'];
     $origin = $config['origin'];
@@ -34,7 +34,9 @@ try {
             stop(403);
         }
         require $private . '/app/images.php';
-        serve_image(database($config), $image[1], $method, $config['cloudflare']);
+        require $private . '/app/visitors.php';
+        $source = requested_source($query);
+        serve_image(database($config), $image[1], $method, $source, $config);
     }
 
     if (!in_array($path, [$admin, "$admin/passkey", "$admin/app.css", "$admin/app.js", "$admin/preview"], true)) {

@@ -15,5 +15,7 @@ WORKDIR /var/www/image-analytics-private
 COPY composer.json composer.lock ./
 RUN COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev --prefer-dist --classmap-authoritative --no-interaction
 COPY config.php ./
+RUN install -d -m 0700 -o www-data -g www-data network-data uploads
 COPY app/ app/
+COPY migrations/ migrations/
 COPY public/ /var/www/html/

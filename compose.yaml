@@ -7,13 +7,16 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
       APP_ADMIN_PATH: ${APP_ADMIN_PATH:-/admin}
       APP_TRUSTED_TLS_PROXY: ${APP_TRUSTED_TLS_PROXY:-0}
-      APP_DEFAULT_SOURCE: ${APP_DEFAULT_SOURCE:-}
       APP_CLOUDFLARE: ${APP_CLOUDFLARE:-0}
+      APP_COUNTRY_DATABASE: ${APP_COUNTRY_DATABASE:-}
       APP_SETUP_HASH: ${APP_SETUP_HASH:-}
       DB_HOST: db
       DB_NAME: images
       DB_USER: images
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - network:/var/www/image-analytics-private/network-data
+      - uploads:/var/www/image-analytics-private/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -34,4 +37,6 @@ services:
       timeout: 3s
       retries: 30
 volumes:
+  network:
+  uploads:
   mysql:

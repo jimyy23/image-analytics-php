@@ -1,7 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
+const {readFileSync, writeFileSync} = require('node:fs');
 const {chromium} = require('playwright');
 
 const origin = process.env.TEST_ORIGIN || 'http://localhost:8080';
@@ -53,6 +53,12 @@ async function run() {
             assert.equal((await result.body()).length, 0);
         }
 
+        const unauthorizedUpdate = await request.post(origin + admin, {
+            headers: {Origin: origin},
+            form: {action: 'update_network', csrf},
+        });
+        assert.equal(unauthorizedUpdate.status(), 403);
+
         const oldCookie = (await context.cookies()).find(cookie => cookie.name.includes('image_analytics'));
         const registration = page.waitForRequest(req => req.url() === endpoint && req.postDataJSON()?.step === 'finish');
         await page.getByLabel('Setup token').fill(setupToken);
@@ -68,6 +74,17 @@ async function run() {
             assert.match(newCookie.name, /^__Host-/);
         }
 
+        if (process.env.TEST_MIGRATED === '1') {
+            const legacy = origin + admin + '?image=' + 'a'.repeat(32);
+            assert.equal((await request.get(origin + '/i/' + 'a'.repeat(32) + '?utm_source=legacy-campaign')).status(), 403);
+            await page.goto(legacy + '&source=legacy-campaign&type=hosting&asn=15169&name=Google&country=US&country_basis=operator');
+            await page.getByText('1 distinct visitor', {exact: true}).waitFor();
+            await page.getByText('ASN operator · US', {exact: true}).waitFor();
+            await page.goto(legacy + '&source=legacy-campaign&type=hosting&asn=15169&country=US');
+            await page.getByText('0 distinct visitors', {exact: true}).waitFor();
+            await page.goto(origin + admin);
+        }
+
         await page.getByLabel('Image file').setInputFiles({
             name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('This is not an image.'),
         });
@@ -80,17 +97,32 @@ async function run() {
         await page.getByRole('button', {name: 'Upload', exact: true}).click();
         await page.getByRole('heading', {name: title}).waitFor({timeout: 8_000});
         assert.equal(await page.locator('h1 b').count(), 0);
-        await page.getByText('No matching requests.').waitFor();
-
-        const source = `partner & "' <b>sample</b> é`;
-        await page.getByLabel('UTM source (optional)').fill(source);
+        await page.getByText('No matching visitors.').waitFor();
+        await page.getByText('Source settings', {exact: true}).click();
+        await page.getByLabel('Allowed UTM sources').fill('launch\nlaunch');
+        await page.getByRole('button', {name: 'Save sources'}).click();
+        await page.getByRole('alert').getByText(/unique source names/).waitFor();
+        await page.getByLabel('Allowed UTM sources').fill('launch\nnewsletter');
+        await page.getByRole('button', {name: 'Save sources'}).click();
+        await page.getByRole('status').getByText('Source settings saved.').waitFor();
+        await page.getByLabel('UTM source', {exact: true}).first().selectOption('launch');
         const link = await page.getByLabel('Image URL', {exact: true}).inputValue();
         const imageURL = new URL(link);
-        assert.equal(imageURL.searchParams.get('utm_source'), source);
+        assert.equal(imageURL.searchParams.get('utm_source'), 'launch');
         const embed = await page.getByLabel('HTML', {exact: true}).inputValue();
         assert.match(embed, /^<img src="[^"]+" alt="Image">$/);
         assert.ok((await page.getByLabel('Markdown', {exact: true}).inputValue()).includes(link));
 
+        const plain = origin + imageURL.pathname;
+        for (const query of ['utm_source=unknown', 'utm_source[]=launch', 'utm_source=', 'utm_source=launch&utm_source=launch',
+            'utm_source=launch;utm_source=launch', 'utm_source=%3Csample%3E', 'utm_source=%ZZ']) {
+            const invalid = await request.get(plain + '?' + query);
+            assert.equal(invalid.status(), 403, query);
+            assert.equal((await invalid.body()).length, 0, query);
+        }
+
+        const tracked = await Promise.all(Array.from({length: 16}, () => request.get(imageURL.href)));
+        assert.ok(tracked.every(response => response.status() === 200));
         const image = await request.get(imageURL.href, {
             headers: {'CF-Connecting-IP': '203.0.113.1', 'Referer': 'https://referrer.example/', 'User-Agent': 'Image Analytics Test'},
         });
@@ -105,19 +137,36 @@ async function run() {
         assert.equal(head.status(), 200);
         assert.equal(head.headers()['content-length'], image.headers()['content-length']);
         assert.equal((await head.body()).length, 0);
-        assert.equal((await request.get(origin + imageURL.pathname + '?utm_source[]=ignored')).status(), 200);
+        assert.equal((await request.get(plain)).status(), 200);
+        assert.equal((await request.get(plain + '?utm_source=newsletter')).status(), 200);
+        const deniedFile = await request.get(origin + '/uploads/' + imageURL.pathname.split('/').pop() + '.image');
+        assert.equal(deniedFile.status(), 403);
+        assert.equal((await deniedFile.body()).length, 0);
 
         const detailURL = page.url();
         await page.reload();
-        assert.equal(await page.locator('tbody tr').count(), 3);
+        assert.equal(await page.locator('tbody tr').count(), 1);
         assert.equal(await page.getByText('203.0.113.1', {exact: true}).count(), 0);
-        await page.getByLabel('Filter by UTM source').fill(source);
-        await page.getByRole('button', {name: 'Filter', exact: true}).click();
-        await page.getByRole('link', {name: 'Clear'}).waitFor();
-        assert.equal(await page.locator('tbody tr').count(), 2);
-        assert.equal(await page.locator('tbody b').count(), 0);
-        assert.ok((await page.locator('tbody').innerText()).includes('https://referrer.example/'));
-        assert.ok((await page.locator('tbody').innerText()).includes('Image Analytics Test'));
+        const combined = new URL(detailURL);
+        combined.searchParams.set('source', 'launch');
+        combined.searchParams.set('tag', 'tagged');
+        await page.goto(combined.href);
+        await page.getByText('1 distinct visitor', {exact: true}).waitFor();
+        assert.equal(await page.locator('tbody tr').count(), 1);
+        await page.locator('tbody details summary').click();
+        // The request details belong to the latest request with this association.
+        await page.getByText('launch', {exact: true}).last().waitFor();
+
+        await page.getByText('Source settings', {exact: true}).click();
+        await page.getByLabel('Require a source').check();
+        await page.getByRole('button', {name: 'Save sources'}).click();
+        assert.equal((await request.get(plain)).status(), 403);
+        assert.equal((await request.get(imageURL.href)).status(), 200);
+
+        if (process.env.TEST_PERSISTENCE_FILE) {
+            writeFileSync(process.env.TEST_PERSISTENCE_FILE, JSON.stringify({url: imageURL.href, body: (await image.body()).toString('base64')}));
+            return;
+        }
 
         await page.getByRole('button', {name: 'Sign out'}).click();
         await page.getByRole('heading', {name: 'Sign in'}).waitFor();
@@ -131,10 +180,27 @@ async function run() {
         await page.getByRole('button', {name: 'Sign in with passkey'}).click();
         await page.getByRole('heading', {name: 'Upload an image'}).waitFor({timeout: 8_000});
 
+        if (process.env.TEST_FETCH_OPENASN === '1') {
+            const adminCsrf = await page.locator('input[name=csrf]').first().inputValue();
+            const rejected = await request.post(origin + admin, {
+                headers: {Origin: origin},
+                form: {action: 'update_network', csrf: 'invalid'},
+            });
+            assert.equal(rejected.status(), 403);
+            await page.getByText('Network data', {exact: true}).click();
+            const updated = await request.post(origin + admin, {
+                headers: {Origin: origin},
+                form: {action: 'update_network', csrf: adminCsrf},
+                timeout: 150_000,
+            });
+            assert.equal(updated.status(), 200, (await updated.text()).match(/role="alert">([^<]+)/)?.[1]);
+            assert.match(await updated.text(), /OpenASN build/);
+        }
+
         await page.goto(detailURL);
         page.once('dialog', dialog => dialog.accept());
-        await page.getByRole('button', {name: 'Delete image and requests'}).click();
-        await page.getByText('No images on this page.').waitFor();
+        await page.getByRole('button', {name: 'Delete image and visitor associations'}).click();
+        await page.getByRole('heading', {name: 'Images', exact: true}).waitFor();
         const deleted = await request.get(imageURL.href);
         assert.equal(deleted.status(), 403);
         assert.equal((await deleted.body()).length, 0);

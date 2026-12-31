@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 defined('IMAGE_ANALYTICS') || exit;
+require_once __DIR__ . '/storage.php';
 
 function client_ip(bool $cloudflare): string
 {
@@ -33,10 +34,10 @@ function client_ip(bool $cloudflare): string
     return $direct;
 }
 
-function serve_image(PDO $db, string $id, string $method, bool $cloudflare): never
+function serve_image(PDO $db, string $id, string $method, string $source, array $config): never
 {
     $db->beginTransaction();
-    $find = $db->prepare('SELECT mime, data FROM images WHERE id = ? LOCK IN SHARE MODE');
+    $find = $db->prepare('SELECT mime FROM images WHERE id = ? LOCK IN SHARE MODE');
     $find->execute([$id]);
     $image = $find->fetch(PDO::FETCH_ASSOC);
     $find->closeCursor();
@@ -44,33 +45,46 @@ function serve_image(PDO $db, string $id, string $method, bool $cloudflare): nev
         $db->rollBack();
         stop(403);
     }
-    $log = $db->prepare('INSERT INTO image_requests (image_id, source, ip, user_agent, referrer) VALUES (?, ?, ?, ?, ?)');
-    $log->execute([
-        $id,
-        text_value($_GET['utm_source'] ?? '', 120),
-        client_ip($cloudflare),
-        text_value($_SERVER['HTTP_USER_AGENT'] ?? '', 512),
-        text_value($_SERVER['HTTP_REFERER'] ?? '', 2048),
-    ]);
+    [$required, $allowed] = image_source_settings($db, $id);
+    if ($source === '' ? $required : !in_array($source, $allowed, true)) {
+        $db->rollBack();
+        stop(403);
+    }
+    $file = open_image($config, $id);
+    $ip = packed_ip(client_ip($config['cloudflare']));
+    if ($ip !== false) {
+        track_visitor($db, $id, $source, $ip, $config);
+    }
     $db->commit();
-    send_image($image, $method);
+    send_image($image['mime'], $file, $method);
 }
 
-function send_image(array $image, string $method): never
+function open_image(array $config, string $id)
 {
-    if (!in_array($image['mime'], ['image/jpeg', 'image/png', 'image/webp'], true)) {
+    $path = upload_path($config, $id);
+    $file = !is_link($path) ? @fopen($path, 'rb') : false;
+    if (!$file || (fstat($file)['mode'] & 0170000) !== 0100000) {
+        throw new RuntimeException('Private image file is missing or invalid.');
+    }
+    return $file;
+}
+
+function send_image(string $mime, $file, string $method): never
+{
+    if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true)) {
         stop(500);
     }
-    header('Content-Type: ' . $image['mime']);
+    header('Content-Type: ' . $mime);
     header('Content-Disposition: inline');
-    header('Content-Length: ' . strlen($image['data']));
+    header('Content-Length: ' . fstat($file)['size']);
     if ($method === 'GET') {
-        echo $image['data'];
+        fpassthru($file);
     }
+    fclose($file);
     exit;
 }
 
-function upload_image(PDO $db, array $file, mixed $title): string
+function upload_image(PDO $db, array $config, array $file, mixed $title): string
 {
     $limit = 5 * 1024 * 1024;
     if (($file['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
@@ -114,7 +128,20 @@ function upload_image(PDO $db, array $file, mixed $title): string
 
     $id = bin2hex(random_bytes(16));
     $name = text_value($title, 180) ?: text_value($file['name'] ?? '', 180);
-    $insert = $db->prepare('INSERT INTO images (id, name, mime, data) VALUES (?, ?, ?, ?)');
-    $insert->execute([$id, $name === '' ? 'Untitled image' : $name, $mime, $data]);
+    $path = upload_path($config, $id);
+    store_bytes($path, $data);
+    try {
+        $insert = $db->prepare('INSERT INTO images (id, name, mime) VALUES (?, ?, ?)');
+        $insert->execute([$id, $name === '' ? 'Untitled image' : $name, $mime]);
+    } catch (PDOException $error) {
+        // On a dropped connection the commit outcome may be unknown. Keep the
+        // private file for recovery rather than possibly removing a live image.
+        $sqlState = (string) $error->getCode();
+        $driverCode = (int) ($error->errorInfo[1] ?? 0);
+        if ($driverCode && !in_array($driverCode, [2006, 2013, 2055], true) && !str_starts_with($sqlState, '08')) {
+            @unlink($path);
+        }
+        throw $error;
+    }
     return $id;
 }

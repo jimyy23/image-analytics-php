@@ -52,15 +52,15 @@ if (sharing) {
     const status = document.querySelector('#copy-status');
 
     function updateLinks() {
-        const value = source.value.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
-        const link = value ? sharing.dataset.url + '?utm_source=' + encodeURIComponent(value.toWellFormed()) : sharing.dataset.url;
+        const value = source.value;
+        const link = value ? sharing.dataset.url + '?utm_source=' + encodeURIComponent(value) : sharing.dataset.url;
         document.querySelector('#share-url').value = link;
         document.querySelector('#share-markdown').value = '![Image](<' + link + '>)';
         const escaped = link.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
         document.querySelector('#share-html').value = '<img src="' + escaped + '" alt="Image">';
     }
 
-    source.addEventListener('input', updateLinks);
+    source.addEventListener('change', updateLinks);
     updateLinks();
     sharing.querySelectorAll('[data-copy]').forEach((button) => {
         button.addEventListener('click', async () => {
@@ -77,7 +77,7 @@ if (sharing) {
 }
 
 document.querySelector('[data-delete]')?.addEventListener('submit', (event) => {
-    if (!window.confirm('Permanently delete this image and its request history?')) {
+    if (!window.confirm('Permanently delete this image and its visitor associations?')) {
         event.preventDefault();
     }
 });
