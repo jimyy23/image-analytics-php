@@ -69,15 +69,23 @@
             <input type="hidden" name="csrf" value="<?= escape($csrf) ?>">
             <div><label for="title">Title <span class="muted">(optional)</span></label>
                 <input id="title" name="title" maxlength="180"></div>
-            <div><label for="image">Image file</label>
-                <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" required></div>
-            <button name="action" value="upload">Upload</button>
+            <div class="drop-zone" id="image-drop-zone" tabindex="0" role="group" aria-labelledby="image-label" aria-describedby="image-input-help">
+                <label id="image-label" for="image">Image file</label>
+                <p class="hint" id="image-input-help">Drop one image, choose a file, or paste an image with Ctrl+V or Cmd+V. JPEG, PNG or WebP up to 5 MiB.</p>
+                <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/webp" required>
+                <div id="pending-image" class="pending-image" hidden>
+                    <canvas id="pending-preview" aria-label="Preview of image ready to upload"></canvas>
+                    <span id="pending-name"></span>
+                    <button class="outline" type="button" id="remove-image">Remove image</button>
+                </div>
+            </div>
+            <div class="actions crop-actions">
+                <button class="outline" type="button" id="paste-image" hidden>Paste image</button>
+                <button class="outline" type="button" id="take-screenshot">Take screenshot</button>
+                <button class="outline" type="button" id="crop-file" disabled>Crop selected file</button>
+                <button name="action" value="upload">Upload</button>
+            </div>
         </form>
-        <p class="hint">JPEG, PNG or WebP up to 5 MiB.</p>
-        <div class="actions crop-actions">
-            <button class="outline" type="button" id="take-screenshot">Take screenshot</button>
-            <button class="outline" type="button" id="crop-file" disabled>Crop selected file</button>
-        </div>
         <p id="crop-status" class="hint" role="status"></p>
         <?php require __DIR__ . "/crop-dialog.php"; ?>
         <?php if ($errorMessage && ($_POST['action'] ?? '') === 'upload'): ?><p class="error" role="alert"><?= escape($errorMessage) ?></p><?php endif ?>

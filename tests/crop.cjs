@@ -43,6 +43,49 @@ async function run() {
         page.on('request', request => {
             if (request.method() === 'POST') posts.push(request);
         });
+        const inputEvent = (type, count, target = '#image-drop-zone', text = '') => page.evaluate(
+            async ({type, count, target, text}) => {
+                const board = new DataTransfer();
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 8;
+                canvas.getContext('2d').fillRect(0, 0, 8, 8);
+                const blob = await new Promise(resolve => canvas.toBlob(resolve));
+                for (let i = 0; i < count; i++) board.items.add(new File([blob], 'fixture.png', {type: 'image/png'}));
+                if (text) board.setData('text/plain', text);
+                const event = type === 'paste' ? new ClipboardEvent(type, {clipboardData: board, bubbles: true, cancelable: true})
+                    : new DragEvent(type, {dataTransfer: board, bubbles: true, cancelable: true});
+                return document.querySelector(target).dispatchEvent(event);
+            }, {type, count, target, text});
+        assert.equal(await inputEvent('paste', 0, '#title', 'normal text'), true);
+        assert.equal(await inputEvent('paste', 1, '#title'), true);
+        await inputEvent('drop', 2);
+        await page.getByText('Choose one image at a time.').waitFor();
+        await inputEvent('drop', 0, '#image-drop-zone', 'https://example.invalid/image.png');
+        await page.getByText(/No image file found/).waitFor();
+        assert.equal(await inputEvent('drop', 1), false);
+        await page.getByText('Image ready. Crop it or select Upload.').waitFor();
+        assert.equal(await page.locator('#image').evaluate(input => input.files.length), 1);
+        await page.getByRole('button', {name: 'Remove image'}).click();
+        assert.equal(await page.locator('#image').evaluate(input => input.files.length), 0);
+        assert.equal(await inputEvent('paste', 1), false);
+        await page.getByText('Image ready. Crop it or select Upload.').waitFor();
+        await page.getByRole('button', {name: 'Crop selected file'}).click();
+        await page.getByRole('dialog').waitFor();
+        await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+        assert.equal(posts.length, 0);
+        await page.getByRole('button', {name: 'Remove image'}).click();
+        await page.evaluate(() => {
+            navigator.clipboard.read = async () => {
+                const canvas = document.createElement('canvas');
+                const blob = await new Promise(resolve => canvas.toBlob(resolve));
+                return [{types: ['image/png'], getType: async () => blob}];
+            };
+        });
+        await page.getByRole('button', {name: 'Paste image', exact: true}).click();
+        await page.getByText('Image ready. Crop it or select Upload.').waitFor();
+        assert.equal(await page.locator('#image').evaluate(input => input.files[0].name), 'clipboard.png');
+        await page.getByRole('button', {name: 'Remove image'}).click();
+        assert.equal(posts.length, 0);
         await page.evaluate(() => { window.deny = true; });
         await screenshot.click();
         await page.getByText(/canceled or denied/).waitFor();

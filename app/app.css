@@ -93,3 +93,9 @@ details form { margin-top: .8rem; }
 #crop-source { cursor: crosshair; touch-action: none; }
 .crop-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
 @media (max-width: 42rem) { .crop-layout { grid-template-columns: 1fr; } .crop-fields { grid-template-columns: repeat(2, 1fr); } }
+.upload > .drop-zone { flex-basis: 100%; padding: .85rem; border: 1px dashed var(--border); border-radius: .6rem; background: var(--surface); }
+.drop-zone.is-dragging { outline: 2px solid #5571de; background: #eef2ff; }
+.drop-zone input { margin-top: .35rem; }
+.pending-image:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; margin-top: .7rem; overflow-wrap: anywhere; }
+.pending-image canvas { display: block; max-width: 112px; max-height: 76px; border-radius: .25rem; }
+.pending-image span { min-width: 0; flex: 1; }

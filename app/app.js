@@ -102,6 +102,13 @@ if (screenshotButton) {
     let busy = false;
     let stream;
     let pendingFrame;
+    let inputVersion = 0;
+    let validating = false;
+    const dropZone = document.querySelector('#image-drop-zone');
+    const pasteButton = document.querySelector('#paste-image');
+    const pending = document.querySelector('#pending-image');
+    const thumbnail = document.querySelector('#pending-preview');
+    const pendingName = document.querySelector('#pending-name');
 
     function clearCrop() {
         ++generation;
@@ -182,7 +189,7 @@ if (screenshotButton) {
     }
 
     async function takeScreenshot() {
-        if (!supported || busy) return;
+        if (!supported || busy || validating) return;
         busy = true;
         dismiss();
         trigger = screenshotButton;
@@ -232,9 +239,139 @@ if (screenshotButton) {
     screenshotButton.disabled = !supported;
     if (!supported) status.textContent = 'Screen capture is unavailable in this browser. You can upload and crop a screenshot file.';
 
-    fileInput.addEventListener('change', () => { cropFile.disabled = !fileInput.files.length; });
+    function clearPending() {
+        thumbnail.width = thumbnail.height = 1;
+        pendingName.textContent = '';
+        pending.hidden = true;
+        cropFile.disabled = true;
+    }
+
+    async function acceptFile(file, fromPicker = false) {
+        if (!file || busy || dialog.open) return;
+        const ticket = ++inputVersion;
+        validating = true;
+        if (fromPicker) clearPending();
+        let bitmap;
+        try {
+            if (file.size < 1 || file.size > 5 * 1024 * 1024) {
+                throw new Error('Choose one image up to 5 MiB.');
+            }
+            const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+            const ascii = String.fromCharCode(...header);
+            const mime = header[0] === 255 && header[1] === 216 && header[2] === 255 ? 'image/jpeg'
+                : ascii.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png'
+                : ascii.startsWith('RIFF') && ascii.slice(8) === 'WEBP' ? 'image/webp' : '';
+            if (!mime) throw new Error('Choose a JPEG, PNG or WebP image.');
+            bitmap = await createImageBitmap(file);
+            if (ticket !== inputVersion) return;
+            if (bitmap.width > 16384 || bitmap.height > 16384 || bitmap.width * bitmap.height > 40_000_000) {
+                throw new Error('This image is too large to process in the browser.');
+            }
+            if (!fromPicker) {
+                const transfer = new DataTransfer();
+                transfer.items.add(new File([file], file.name, {type: mime}));
+                fileInput.files = transfer.files;
+            }
+            const ratio = Math.min(1, 112 / bitmap.width, 76 / bitmap.height);
+            thumbnail.width = Math.max(1, Math.round(bitmap.width * ratio));
+            thumbnail.height = Math.max(1, Math.round(bitmap.height * ratio));
+            thumbnail.getContext('2d').drawImage(bitmap, 0, 0, thumbnail.width, thumbnail.height);
+            pendingName.textContent = file.name;
+            pending.hidden = false;
+            cropFile.disabled = false;
+            status.textContent = bitmap.width > 6000 || bitmap.height > 6000 || bitmap.width * bitmap.height > 12_000_000
+                ? 'Crop this image to 6,000 pixels per side and 12 megapixels before uploading.'
+                : 'Image ready. Crop it or select Upload.';
+            fileInput.setCustomValidity(bitmap.width > 6000 || bitmap.height > 6000 || bitmap.width * bitmap.height > 12_000_000
+                ? 'Crop this image before uploading.' : '');
+        } catch (failure) {
+            if (ticket !== inputVersion) return;
+            if (fromPicker) fileInput.value = '';
+            status.textContent = failure.message || 'Could not read this image.';
+        } finally {
+            bitmap?.close();
+            if (ticket === inputVersion) validating = false;
+        }
+    }
+
+    function acceptFiles(files) {
+        if (files.length !== 1) {
+            status.textContent = files.length ? 'Choose one image at a time.' : 'No image file found. Drop or paste an actual image.';
+            return;
+        }
+        void acceptFile(files[0]);
+    }
+
+    fileInput.addEventListener('change', () => {
+        fileInput.setCustomValidity('');
+        if (fileInput.files.length) void acceptFile(fileInput.files[0], true);
+        else clearPending();
+    });
+    fileInput.form.addEventListener('submit', event => {
+        if (validating || busy || dialog.open) {
+            event.preventDefault();
+            status.textContent = 'Wait for the image to finish preparing.';
+        }
+    });
+    document.querySelector('#remove-image').addEventListener('click', () => {
+        ++inputVersion;
+        validating = false;
+        fileInput.value = '';
+        fileInput.setCustomValidity('');
+        clearPending();
+        status.textContent = 'Image removed.';
+        fileInput.focus();
+    });
+    dropZone.addEventListener('dragover', event => {
+        event.preventDefault();
+        dropZone.classList.add('is-dragging');
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    });
+    dropZone.addEventListener('dragleave', event => {
+        if (!dropZone.contains(event.relatedTarget)) dropZone.classList.remove('is-dragging');
+    });
+    dropZone.addEventListener('drop', event => {
+        event.preventDefault();
+        dropZone.classList.remove('is-dragging');
+        acceptFiles(Array.from(event.dataTransfer?.files ?? []));
+    });
+    document.addEventListener('paste', event => {
+        if (event.defaultPrevented || dialog.open || event.target.closest?.('input:not([type="file"]), textarea, select, [role="textbox"]')
+            || event.target.isContentEditable) return;
+        const files = Array.from(event.clipboardData?.files ?? []);
+        if (!files.length) return;
+        event.preventDefault();
+        acceptFiles(files);
+    });
+    pasteButton.hidden = !window.isSecureContext || typeof navigator.clipboard?.read !== 'function';
+    pasteButton.addEventListener('click', async () => {
+        if (busy || dialog.open || validating) return;
+        const ticket = inputVersion;
+        pasteButton.disabled = true;
+        try {
+            const items = await navigator.clipboard.read();
+            if (ticket !== inputVersion || busy || dialog.open) return;
+            const images = items.flatMap(item => {
+                const type = ['image/png', 'image/jpeg', 'image/webp'].find(format => item.types.includes(format));
+                return type ? [[item, type]] : [];
+            });
+            if (images.length !== 1) {
+                status.textContent = images.length ? 'Paste one image at a time.' : 'No supported image found on the clipboard.';
+                return;
+            }
+            const [item, type] = images[0];
+            const blob = await item.getType(type);
+            if (ticket !== inputVersion || busy || dialog.open) return;
+            acceptFiles([new File([blob], 'clipboard.' + type.split('/')[1], {type})]);
+        } catch {
+            if (ticket === inputVersion) status.textContent = 'Clipboard access was denied or unavailable. Try Ctrl+V or Cmd+V, or choose a file.';
+        } finally {
+            pasteButton.disabled = false;
+        }
+    });
+
     cropFile.addEventListener('click', async () => {
-        if (busy || !fileInput.files.length) return;
+        if (busy || validating || !fileInput.files.length) return;
         busy = true;
         trigger = cropFile;
         const file = fileInput.files[0];
@@ -281,7 +418,14 @@ if (screenshotButton) {
     fields.forEach(field => field.addEventListener('input', render));
     document.querySelector('#cancel-crop').addEventListener('click', dismiss);
     dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
-    window.addEventListener('pagehide', () => {
+    window.addEventListener('pagehide', event => {
+        ++inputVersion;
+        validating = false;
+        if (event.persisted) {
+            fileInput.value = '';
+            fileInput.setCustomValidity('');
+            clearPending();
+        }
         stream?.getTracks().forEach(track => track.stop());
         pendingFrame?.(new Error('Capture canceled.'));
         dismiss();
@@ -330,6 +474,13 @@ if (screenshotButton) {
             const transfer = new DataTransfer();
             transfer.items.add(new File(parts, 'cropped-image.png', {type: 'image/png'}));
             fileInput.files = transfer.files;
+            fileInput.setCustomValidity('');
+            pendingName.textContent = 'cropped-image.png';
+            pending.hidden = false;
+            const ratio = Math.min(1, 112 / w, 76 / h);
+            thumbnail.width = Math.max(1, Math.round(w * ratio));
+            thumbnail.height = Math.max(1, Math.round(h * ratio));
+            thumbnail.getContext('2d').drawImage(output, 0, 0, thumbnail.width, thumbnail.height);
             cropFile.disabled = false;
             status.textContent = 'Crop ready. Select Upload to send only the cropped PNG.';
             dismiss();
