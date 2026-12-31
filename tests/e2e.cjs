@@ -109,6 +109,30 @@ async function run() {
         await page.getByRole('status').getByText('Source settings saved.').waitFor();
         await page.getByLabel('UTM source', {exact: true}).first().selectOption('launch');
         const link = await page.getByLabel('Image URL', {exact: true}).inputValue();
+        if (process.env.TEST_ALIAS_HOST) {
+            const host = process.env.TEST_ALIAS_HOST;
+            await page.getByLabel('Share domain').selectOption('https://' + host);
+            const aliasLink = new URL(await page.getByLabel('Image URL', {exact: true}).inputValue());
+            assert.equal(aliasLink.hostname, host);
+            assert.equal(aliasLink.searchParams.get('utm_source'), 'launch');
+            const headers = {Host: host};
+            const aliasImage = await request.get(origin + aliasLink.pathname + aliasLink.search, {headers});
+            assert.equal(aliasImage.status(), 200);
+            assert.match(aliasImage.headers()['cache-control'], /no-store/);
+            const adminRedirect = await request.get(origin + admin + '?secret=test', {headers, maxRedirects: 0});
+            assert.equal(adminRedirect.status(), 303);
+            assert.equal(adminRedirect.headers().location, origin + admin);
+            assert.equal(adminRedirect.headers()['set-cookie'], undefined);
+            assert.equal((await request.get(origin + admin + '/passkey', {headers})).status(), 403);
+            assert.equal((await request.post(origin + admin, {headers, data: {test: true}})).status(), 403);
+            assert.equal((await request.get(origin + aliasLink.pathname + '?utm_source=unknown', {headers})).status(), 403);
+            const unknown = await request.get(origin + aliasLink.pathname, {headers: {
+                Host: 'unconfigured.example.com', 'X-Forwarded-Host': host,
+            }});
+            assert.equal(unknown.status(), 403);
+            assert.equal((await unknown.body()).length, 0);
+            await page.getByLabel('Share domain').selectOption(origin);
+        }
         const imageURL = new URL(link);
         assert.equal(imageURL.searchParams.get('utm_source'), 'launch');
         const embed = await page.getByLabel('HTML', {exact: true}).inputValue();

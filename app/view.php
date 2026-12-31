@@ -117,6 +117,14 @@
             <h2>Share image</h2>
             <?php if (!$sourceRequired || $allowedSources): ?>
                 <div id="sharing" data-url="<?= escape($origin . '/i/' . $image['id']) ?>">
+                    <?php if (count($imageOrigins) > 1): ?>
+                        <label for="share-domain">Share domain</label>
+                        <select id="share-domain">
+                            <?php foreach ($imageOrigins as $shareOrigin): ?>
+                                <option value="<?= escape($shareOrigin) ?>"><?= escape(parse_url($shareOrigin, PHP_URL_HOST)) ?></option>
+                            <?php endforeach ?>
+                        </select>
+                    <?php endif ?>
                     <label for="share-source">UTM source</label>
                     <select id="share-source">
                         <?php if (!$sourceRequired): ?><option value="">Untagged</option><?php endif ?>

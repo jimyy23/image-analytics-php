@@ -20,11 +20,36 @@ try {
     }
     $rpId = $parts[1];
     $host = substr($origin, strpos($origin, '://') + 3);
+    $aliases = $config['image_origins'] ?? explode(',', getenv('APP_IMAGE_ORIGINS') ?: '');
+    $imageOrigins = [$origin];
+    foreach ($aliases as $alias) {
+        $alias = trim($alias);
+        if ($alias === '') {
+            continue;
+        }
+        if (!preg_match('~\Ahttps://[a-z0-9.-]+\z~D', $alias)
+            || !filter_var(substr($alias, 8), FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+            || str_ends_with($alias, '.') || !str_contains($alias, '.')) {
+            throw new RuntimeException('Invalid HTTPS image origin');
+        }
+        $imageOrigins[] = $alias;
+    }
+    $imageOrigins = array_values(array_unique($imageOrigins));
     $requestHost = strtolower($_SERVER['HTTP_HOST'] ?? '');
     $backendHost = $config['traefik_backend_host'] ?? '';
-    $trustedBackend = $backendHost !== '' && in_array($requestHost, [$backendHost, $backendHost . ':80'], true)
-        && is_traefik_peer($config['traefik_service'] ?? '', connection_peer());
-    if ($requestHost !== $host && !$trustedBackend) {
+    $trustedBackend = $backendHost !== '' && is_traefik_peer($config['traefik_service'] ?? '', connection_peer());
+    $aliasBackend = ($_SERVER['APP_ALIAS_ROUTE'] ?? '') === '1';
+    if ($aliasBackend) {
+        // The dedicated listener is only reachable through a verified Traefik task.
+        if (!$trustedBackend || $requestHost !== $backendHost . ':8080' || count($imageOrigins) < 2) {
+            stop(403);
+        }
+        $isAlias = true;
+    } elseif ($requestHost === $host || ($trustedBackend && in_array($requestHost, [$backendHost, $backendHost . ':80'], true))) {
+        $isAlias = false;
+    } elseif (in_array('https://' . $requestHost, array_slice($imageOrigins, 1), true)) {
+        $isAlias = true;
+    } else {
         stop(403);
     }
     $https = str_starts_with($origin, 'https://');
@@ -41,6 +66,15 @@ try {
         require $private . '/app/visitors.php';
         $source = requested_source($query);
         serve_image(database($config), $image[1], $method, $source, $config);
+    }
+
+    if ($isAlias) {
+        if ($method !== 'GET' || $path !== $admin) {
+            stop(403);
+        }
+        header('Referrer-Policy: no-referrer');
+        header('Location: ' . $origin . $admin, true, 303);
+        exit;
     }
 
     if (!in_array($path, [$admin, "$admin/passkey", "$admin/app.css", "$admin/app.js", "$admin/preview"], true)) {

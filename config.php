@@ -4,6 +4,7 @@ declare(strict_types=1);
 // Edit these defaults on shared hosting. Compose supplies environment overrides.
 return [
     'origin' => getenv('APP_ORIGIN') ?: 'https://images.example.com',
+    'image_origins' => explode(',', getenv('APP_IMAGE_ORIGINS') ?: ''),
     'admin_path' => getenv('APP_ADMIN_PATH') ?: '/admin',
     // Lowercase SHA-256 of a random 32-byte token. Empty disables enrollment.
     'setup_hash' => getenv('APP_SETUP_HASH') ?: '',

@@ -112,3 +112,13 @@ Enable Cloudflare's **Add visitor location headers** managed transform and keep 
 The admin shows Cloudflare's approximate IP estimate and its observation time separately from local MMDB and ASN countries. The latest valid snapshot per visitor can be used in either analytics view. Country search can include Cloudflare explicitly, and city and continent filters match Cloudflare's snapshot. Repeat visits can populate missing data. Older records have no inferred location, and a date filter applies to the association rather than the location snapshot. A request with no usable location fields leaves the last snapshot intact. Location estimates can be absent or inaccurate and do not identify a physical address. Include the new table in retention and backup decisions.
 
 [Cloudflare managed transforms](https://developers.cloudflare.com/rules/transform/managed-transforms/reference/#add-visitor-location-headers)
+
+## Multiple image domains
+
+Keep `APP_ORIGIN` (or `origin` in a private config) on the original admin HTTPS origin so existing passkeys remain valid. Set `APP_IMAGE_ORIGINS` to comma-separated HTTPS origins, such as `https://images2.example.com,https://images3.example.com`. If you maintain a private `config.php`, set `image_origins` to an array of strings or omit the key to use the environment. Aliases accept exact DNS names with HTTPS on the default port, without paths or wildcards. Configure TLS and a cache bypass for each hostname. The uploader's share controls list these origins, and all image endpoints keep the same source rules.
+
+The configured admin page on an alias redirects to the primary admin without copying query parameters. Admin POSTs and passkey endpoints on aliases return 403. The app never uses a forwarded Host header for origin selection.
+
+For Apache shared hosting or a host-preserving proxy, point each alias at the same document root and preserve the actual Host. When an Easypanel custom destination replaces the Host, keep the primary route pointed directly at `http://tasks.<service>:80` and set each configured alias route to `http://tasks.<service>:8080`. The second listener requires the same verified Traefik task and configured backend host as the primary listener. Publish neither backend listener directly. Add only the explicitly configured aliases in Easypanel. The primary and alias routers keep their own public TLS configuration.
+
+[WebAuthn origin and RP verification](https://www.w3.org/TR/webauthn-3/) · [Traefik entry points](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/)

@@ -49,11 +49,13 @@ passkey?.addEventListener('submit', async (event) => {
 const sharing = document.querySelector('#sharing');
 if (sharing) {
     const source = document.querySelector('#share-source');
+    const domain = document.querySelector('#share-domain');
     const status = document.querySelector('#copy-status');
 
     function updateLinks() {
         const value = source.value;
-        const link = value ? sharing.dataset.url + '?utm_source=' + encodeURIComponent(value) : sharing.dataset.url;
+        const base = domain ? domain.value + new URL(sharing.dataset.url).pathname : sharing.dataset.url;
+        const link = value ? base + '?utm_source=' + encodeURIComponent(value) : base;
         document.querySelector('#share-url').value = link;
         document.querySelector('#share-markdown').value = '![Image](<' + link + '>)';
         const escaped = link.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -61,6 +63,7 @@ if (sharing) {
     }
 
     source.addEventListener('change', updateLinks);
+    domain?.addEventListener('change', updateLinks);
     updateLinks();
     sharing.querySelectorAll('[data-copy]').forEach((button) => {
         button.addEventListener('click', async () => {
