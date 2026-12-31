@@ -20,7 +20,11 @@ try {
     }
     $rpId = $parts[1];
     $host = substr($origin, strpos($origin, '://') + 3);
-    if (strtolower($_SERVER['HTTP_HOST'] ?? '') !== $host) {
+    $requestHost = strtolower($_SERVER['HTTP_HOST'] ?? '');
+    $backendHost = $config['traefik_backend_host'] ?? '';
+    $trustedBackend = $backendHost !== '' && in_array($requestHost, [$backendHost, $backendHost . ':80'], true)
+        && is_traefik_peer($config['traefik_service'] ?? '', connection_peer());
+    if ($requestHost !== $host && !$trustedBackend) {
         stop(403);
     }
     $https = str_starts_with($origin, 'https://');

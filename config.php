@@ -13,6 +13,8 @@ return [
     'db_user' => getenv('DB_USER') ?: '',
     'db_password' => getenv('DB_PASSWORD') ?: '',
     'trusted_tls_proxy' => getenv('APP_TRUSTED_TLS_PROXY') === '1',
+    'traefik_backend_host' => getenv('APP_TRAEFIK_BACKEND_HOST') ?: '',
+    'traefik_service' => getenv('APP_TRAEFIK_SERVICE') ?: '',
     'cloudflare' => getenv('APP_CLOUDFLARE') === '1',
     'upload_dir' => getenv('APP_UPLOAD_DIR') ?: __DIR__ . '/uploads',
     'dataset_dir' => getenv('APP_DATASET_DIR') ?: __DIR__ . '/network-data',

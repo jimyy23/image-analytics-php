@@ -3,6 +3,17 @@ declare(strict_types=1);
 
 defined('IMAGE_ANALYTICS') || exit;
 
+function connection_peer(): string
+{
+    return $_SERVER['REDIRECT_APP_PEER'] ?? $_SERVER['APP_PEER'] ?? '';
+}
+
+function is_traefik_peer(string $service, string $peer): bool
+{
+    return $service !== '' && filter_var($peer, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
+        && in_array($peer, gethostbynamel($service) ?: [], true);
+}
+
 function no_cache(): void
 {
     header('Cache-Control: no-store, no-cache, private, max-age=0, must-revalidate');

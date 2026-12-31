@@ -4,12 +4,19 @@ declare(strict_types=1);
 defined('IMAGE_ANALYTICS') || exit;
 require_once __DIR__ . '/storage.php';
 
-function client_ip(bool $cloudflare): string
+function client_ip(bool $cloudflare, string $traefikService = ''): string
 {
     $remote = $_SERVER['REMOTE_ADDR'] ?? '';
-    // Apache's connection address bypasses mod_remoteip and user-supplied forwarded headers.
     $peer = $_SERVER['REDIRECT_APP_PEER'] ?? $_SERVER['APP_PEER'] ?? '';
     $direct = filter_var($peer, FILTER_VALIDATE_IP) ?: (filter_var($remote, FILTER_VALIDATE_IP) ?: '');
+    if (is_traefik_peer($traefikService, $peer)) {
+        // Traefik appends its connection peer as the final XFF entry.
+        // Earlier entries may come from the client and are never trusted.
+        $chain = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
+        $last = strrpos($chain, ',');
+        $peer = trim($last === false ? $chain : substr($chain, $last + 1));
+        $direct = filter_var($peer, FILTER_VALIDATE_IP) ?: '';
+    }
     $forwarded = filter_var($_SERVER['HTTP_CF_CONNECTING_IP'] ?? '', FILTER_VALIDATE_IP);
     if (!$cloudflare || !$forwarded || !filter_var($peer, FILTER_VALIDATE_IP)) {
         return $direct;
@@ -51,7 +58,7 @@ function serve_image(PDO $db, string $id, string $method, string $source, array 
         stop(403);
     }
     $file = open_image($config, $id);
-    $ip = packed_ip(client_ip($config['cloudflare']));
+    $ip = packed_ip(client_ip($config['cloudflare'], $config['traefik_service'] ?? ''));
     if ($ip !== false) {
         track_visitor($db, $id, $source, $ip, $config);
     }
