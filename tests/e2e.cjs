@@ -85,14 +85,14 @@ async function run() {
             await page.goto(origin + admin);
         }
 
-        await page.getByLabel('Image file').setInputFiles({
+        await page.locator('#image').setInputFiles({
             name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('This is not an image.'),
         });
         await page.getByRole('status').getByText('Choose a JPEG, PNG or WebP image.').waitFor();
 
         const title = 'Example <b>image</b>';
         await page.getByLabel('Title').fill(title);
-        await page.getByLabel('Image file').setInputFiles({name: 'test.png', mimeType: 'image/png', buffer: pixel});
+        await page.locator('#image').setInputFiles({name: 'test.png', mimeType: 'image/png', buffer: pixel});
         await page.getByText('Image ready. Crop it or select Upload.').waitFor();
         await page.getByRole('button', {name: 'Upload', exact: true}).click();
         await page.getByRole('heading', {name: title}).waitFor({timeout: 8_000});
