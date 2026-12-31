@@ -10,6 +10,7 @@ const VISITOR_CLASSES = [
 ];
 
 const COUNTRY_FIELDS = [
+    'cloudflare' => ['cf_country', 'Cloudflare IP estimate'],
     'geo' => ['geo_country', 'IP geolocation'],
     'registered' => ['registered_country', 'IP registered country'],
     'operator' => ['operator_country', 'ASN operator base'],
@@ -18,7 +19,7 @@ const COUNTRY_FIELDS = [
 function analytics_filters(): array
 {
     $filters = [];
-    foreach (['source', 'tag', 'type', 'asn', 'name', 'country', 'country_basis', 'ip', 'class', 'q', 'from', 'to'] as $key) {
+    foreach (['source', 'tag', 'type', 'asn', 'name', 'country', 'country_basis', 'city', 'continent', 'ip', 'class', 'q', 'from', 'to'] as $key) {
         $value = $_GET[$key] ?? '';
         if (!is_string($value) || strlen($value) > 480 || !mb_check_encoding($value, 'UTF-8')) {
             stop(403);
@@ -26,6 +27,11 @@ function analytics_filters(): array
         $filters[$key] = $value;
     }
     $filters['country'] = strtoupper(trim($filters['country'], " \t\r\n"));
+    $filters['continent'] = strtoupper(trim($filters['continent']));
+    $filters['city'] = trim($filters['city']);
+    if ($filters['continent'] !== '' && !in_array($filters['continent'], ['AF', 'AN', 'AS', 'EU', 'NA', 'OC', 'SA'], true)) {
+        stop(403);
+    }
     if (!in_array($filters['tag'], ['', 'untagged', 'tagged'], true)
         || ($filters['type'] !== '' && !isset(NETWORK_TYPES[$filters['type']]))
         || ($filters['asn'] !== '' && (!preg_match('/\A[0-9]{1,10}\z/D', $filters['asn']) || (int) $filters['asn'] > 4294967295))
@@ -103,11 +109,19 @@ function analytics(PDO $db, string $image, array $filters, string $admin, bool $
         $where[] = 'LOCATE(?, v.as_name) > 0';
         $params[] = $filters['name'];
     }
+    if ($filters['city'] !== '') {
+        $where[] = 'cf.cf_city = ?';
+        $params[] = $filters['city'];
+    }
+    if ($filters['continent'] !== '') {
+        $where[] = 'cf.cf_continent = ?';
+        $params[] = $filters['continent'];
+    }
     if ($filters['country'] !== '') {
         $fields = $filters['country_basis'] === ''
             ? array_column(COUNTRY_FIELDS, 0)
             : [COUNTRY_FIELDS[$filters['country_basis']][0]];
-        $where[] = '(' . implode(' OR ', array_map(static fn (string $field): string => "v.$field = ?", $fields)) . ')';
+        $where[] = '(' . implode(' OR ', array_map(static fn (string $field): string => "$field = ?", $fields)) . ')';
         array_push($params, ...array_fill(0, count($fields), $filters['country']));
     }
 
@@ -117,7 +131,7 @@ function analytics(PDO $db, string $image, array $filters, string $admin, bool $
     if ($page === false) {
         stop(403);
     }
-    $joined = ' FROM visitor_images a JOIN visitors v ON v.id = a.visitor_id JOIN images i ON i.id = a.image_id WHERE ' . implode(' AND ', $where);
+    $joined = ' FROM visitor_images a JOIN visitors v ON v.id = a.visitor_id JOIN images i ON i.id = a.image_id LEFT JOIN visitor_cloudflare cf ON cf.visitor_id = v.id WHERE ' . implode(' AND ', $where);
     $db->beginTransaction();
     $count = $db->prepare('SELECT COUNT(DISTINCT a.visitor_id)' . $joined);
     $count->execute($params);
@@ -126,7 +140,7 @@ function analytics(PDO $db, string $image, array $filters, string $admin, bool $
     $offset = ($page - 1) * $limit;
     // Select one latest association per visitor, even when several sources match.
     $list = $db->prepare("SELECT * FROM (
-        SELECT v.*, a.image_id, i.name AS image_name, a.first_seen, a.last_seen, a.source, a.user_agent, a.referrer,
+        SELECT v.*, cf.*, a.image_id, i.name AS image_name, a.first_seen, a.last_seen, a.source, a.user_agent, a.referrer,
                MIN(a.first_seen) OVER (PARTITION BY v.id) AS earliest_seen,
                ROW_NUMBER() OVER (PARTITION BY v.id ORDER BY a.last_seen DESC, a.image_id, a.source) AS rank_number
         $joined

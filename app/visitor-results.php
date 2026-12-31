@@ -56,6 +56,14 @@
                     <?php endforeach ?>
                 </select>
                 <small class="hint" id="country-help">Choose a specific country source for a narrower match. IP country fields require local country data.</small></div>
+            <div><label for="city">Cloudflare city</label>
+                <input id="city" name="city" maxlength="128" value="<?= escape($filters['city']) ?>"></div>
+            <div><label for="continent">Cloudflare continent</label>
+                <select id="continent" name="continent">
+                    <?php foreach (['' => 'Any', 'AF' => 'Africa', 'AN' => 'Antarctica', 'AS' => 'Asia', 'EU' => 'Europe', 'NA' => 'North America', 'OC' => 'Oceania', 'SA' => 'South America'] as $value => $label): ?>
+                        <option value="<?= $value ?>" <?= $filters['continent'] === $value ? 'selected' : '' ?>><?= $label ?></option>
+                    <?php endforeach ?>
+                </select></div>
             <div class="actions"><button>Filter</button><a class="button outline" href="<?= $global ? '?view=search' : '?image=' . escape($image['id']) ?>">Reset</a></div>
         </form>
         <?php if ($requests): ?>
@@ -85,6 +93,18 @@
                                     <div><?= escape($label) ?> · <?= escape($request[$field]) ?></div>
                                 <?php endif ?>
                             <?php endforeach ?>
+                            <?php if ($request['cf_observed_at'] !== null): $hasCountry = true; ?>
+                                <details><summary>Approximate Cloudflare IP location</summary>
+                                    <?php foreach (['cf_city' => 'City', 'cf_continent' => 'Continent', 'cf_region' => 'Region',
+                                        'cf_region_code' => 'Region code', 'cf_metro_code' => 'Metro code', 'cf_postal_code' => 'Postal code',
+                                        'cf_timezone' => 'Time zone', 'cf_latitude' => 'Latitude', 'cf_longitude' => 'Longitude'] as $key => $label): ?>
+                                        <?php if ($request[$key] !== null): ?>
+                                            <div><?= escape($label) ?> · <?= escape((string) $request[$key]) ?></div>
+                                        <?php endif ?>
+                                    <?php endforeach ?>
+                                    <div class="hint">Observed <?= escape($request['cf_observed_at']) ?> UTC</div>
+                                </details>
+                            <?php endif ?>
                             <?php if (!$hasCountry): ?>—<?php endif ?>
                         </td>
                         <td>

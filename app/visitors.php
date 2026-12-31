@@ -30,7 +30,7 @@ function requested_source(string $query): string
     return $source;
 }
 
-function track_visitor(PDO $db, string $imageId, string $source, string $ip, array $config): void
+function track_visitor(PDO $db, string $imageId, string $source, string $ip, array $config, bool $verified): void
 {
     $dataset = $db->query('SELECT generation FROM network_dataset WHERE singleton = 1 LOCK IN SHARE MODE')->fetchColumn();
     $find = $db->prepare('SELECT id FROM visitors WHERE ip = ?');
@@ -45,6 +45,13 @@ function track_visitor(PDO $db, string $imageId, string $source, string $ip, arr
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)');
         $save->execute([$ip, ...$fields]);
         $visitor = $db->lastInsertId();
+    }
+    if ($verified) {
+        require_once __DIR__ . '/cloudflare.php';
+        $location = cloudflare_location($_SERVER);
+        if ($location) {
+            save_cloudflare_location($db, (string) $visitor, $location);
+        }
     }
     $save = $db->prepare('INSERT INTO visitor_images
         (image_id, visitor_id, source, first_seen, last_seen, user_agent, referrer)

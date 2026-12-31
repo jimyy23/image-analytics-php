@@ -4,8 +4,9 @@ declare(strict_types=1);
 defined('IMAGE_ANALYTICS') || exit;
 require_once __DIR__ . '/storage.php';
 
-function client_ip(bool $cloudflare, string $traefikService = ''): string
+function client_ip(bool $cloudflare, string $traefikService = '', ?bool &$verified = null): string
 {
+    $verified = false;
     $remote = $_SERVER['REMOTE_ADDR'] ?? '';
     $peer = $_SERVER['REDIRECT_APP_PEER'] ?? $_SERVER['APP_PEER'] ?? '';
     $direct = filter_var($peer, FILTER_VALIDATE_IP) ?: (filter_var($remote, FILTER_VALIDATE_IP) ?: '');
@@ -35,6 +36,7 @@ function client_ip(bool $cloudflare, string $traefikService = ''): string
             continue;
         }
         if ($remainder === 0 || ((ord($address[$bytes]) ^ ord($network[$bytes])) >> (8 - $remainder)) === 0) {
+            $verified = true;
             return $forwarded;
         }
     }
@@ -58,9 +60,9 @@ function serve_image(PDO $db, string $id, string $method, string $source, array 
         stop(403);
     }
     $file = open_image($config, $id);
-    $ip = packed_ip(client_ip($config['cloudflare'], $config['traefik_service'] ?? ''));
+    $ip = packed_ip(client_ip($config['cloudflare'], $config['traefik_service'] ?? '', $verified));
     if ($ip !== false) {
-        track_visitor($db, $id, $source, $ip, $config);
+        track_visitor($db, $id, $source, $ip, $config, $verified);
     }
     $db->commit();
     send_image($image['mime'], $file, $method);

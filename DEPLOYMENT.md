@@ -102,3 +102,13 @@ Every new upload, including direct multipart uploads, is decoded and saved as a 
 You can also drop one JPEG, PNG, or WebP file on the uploader or paste an image with Ctrl+V or Cmd+V. Focus the drop zone when pasting. Text fields keep their normal paste behavior. The **Paste image** button appears in browsers that support clipboard reads and requests access only when clicked. If the browser blocks access, use the keyboard shortcut or file picker. The app ignores dropped links and HTML. Review the local preview, crop or remove the image, and choose **Upload** when ready.
 
 Country filtering defaults to **Any displayed country** on both visitor views. A code matches any labeled IP geolocation, IP registered country or ASN operator base value. Select a specific country basis to restrict the match to that field. Codes accept lowercase and surrounding spaces. Without a local country MMDB, the IP fields may be unavailable while OpenASN still supplies the ASN operator base. The app never uses that operator value as IP geolocation. Refresh the local datasets to populate available fields for historical visitors.
+
+## Cloudflare visitor location
+
+For an existing v2 deployment, import `migrations/2.4.0-cloudflare.sql` before rolling out v2.4.0. The migration only creates a new table. Fresh deployments already include it in `schema.sql`.
+
+Enable Cloudflare's **Add visitor location headers** managed transform and keep the app's verified Cloudflare visitor-IP path enabled. Direct connections and unverified peers cannot supply these fields. A trusted EasyPanel setup must still route from Traefik directly to an app task and verify Traefik's appended peer. Keep Cloudflare in control of the location headers and avoid Workers or other rules that copy client input into them.
+
+The admin shows Cloudflare's approximate IP estimate and its observation time separately from local MMDB and ASN countries. The latest valid snapshot per visitor can be used in either analytics view. Country search can include Cloudflare explicitly, and city and continent filters match Cloudflare's snapshot. Repeat visits can populate missing data. Older records have no inferred location, and a date filter applies to the association rather than the location snapshot. A request with no usable location fields leaves the last snapshot intact. Location estimates can be absent or inaccurate and do not identify a physical address. Include the new table in retention and backup decisions.
+
+[Cloudflare managed transforms](https://developers.cloudflare.com/rules/transform/managed-transforms/reference/#add-visitor-location-headers)
