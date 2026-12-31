@@ -79,8 +79,10 @@ async function run() {
             assert.equal((await request.get(origin + '/i/' + 'a'.repeat(32) + '?utm_source=legacy-campaign')).status(), 403);
             await page.goto(legacy + '&source=legacy-campaign&type=hosting&asn=15169&name=Google&country=US&country_basis=operator');
             await page.getByText('1 distinct visitor', {exact: true}).waitFor();
-            await page.getByText('ASN operator · US', {exact: true}).waitFor();
-            await page.goto(legacy + '&source=legacy-campaign&type=hosting&asn=15169&country=US');
+            await page.getByText('ASN operator base · US', {exact: true}).waitFor();
+            await page.goto(legacy + '&source=legacy-campaign&type=hosting&asn=15169&country=%20us%20');
+            await page.getByText('1 distinct visitor', {exact: true}).waitFor();
+            await page.goto(legacy + '&source=legacy-campaign&type=hosting&asn=15169&country=US&country_basis=geo');
             await page.getByText('0 distinct visitors', {exact: true}).waitFor();
             await page.goto(origin + admin);
         }

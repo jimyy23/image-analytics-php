@@ -9,6 +9,12 @@ const VISITOR_CLASSES = [
     'machine' => ['hosting', 'vpn', 'datacenter', 'tor', 'relay'],
 ];
 
+const COUNTRY_FIELDS = [
+    'geo' => ['geo_country', 'IP geolocation'],
+    'registered' => ['registered_country', 'IP registered country'],
+    'operator' => ['operator_country', 'ASN operator base'],
+];
+
 function analytics_filters(): array
 {
     $filters = [];
@@ -19,11 +25,12 @@ function analytics_filters(): array
         }
         $filters[$key] = $value;
     }
+    $filters['country'] = strtoupper(trim($filters['country'], " \t\r\n"));
     if (!in_array($filters['tag'], ['', 'untagged', 'tagged'], true)
         || ($filters['type'] !== '' && !isset(NETWORK_TYPES[$filters['type']]))
         || ($filters['asn'] !== '' && (!preg_match('/\A[0-9]{1,10}\z/D', $filters['asn']) || (int) $filters['asn'] > 4294967295))
         || ($filters['country'] !== '' && !country_code($filters['country']))
-        || !in_array($filters['country_basis'], ['', 'geo', 'registered', 'operator'], true)) {
+        || ($filters['country_basis'] !== '' && !isset(COUNTRY_FIELDS[$filters['country_basis']]))) {
         stop(403);
     }
     if ($filters['class'] !== '' && !isset(VISITOR_CLASSES[$filters['class']])) {
@@ -97,13 +104,11 @@ function analytics(PDO $db, string $image, array $filters, string $admin, bool $
         $params[] = $filters['name'];
     }
     if ($filters['country'] !== '') {
-        $field = match ($filters['country_basis']) {
-            'registered' => 'registered_country',
-            'operator' => 'operator_country',
-            default => 'geo_country',
-        };
-        $where[] = "v.$field = ?";
-        $params[] = $filters['country'];
+        $fields = $filters['country_basis'] === ''
+            ? array_column(COUNTRY_FIELDS, 0)
+            : [COUNTRY_FIELDS[$filters['country_basis']][0]];
+        $where[] = '(' . implode(' OR ', array_map(static fn (string $field): string => "v.$field = ?", $fields)) . ')';
+        array_push($params, ...array_fill(0, count($fields), $filters['country']));
     }
 
     $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, [

@@ -48,13 +48,14 @@
             <div><label for="name">ASN organization</label>
                 <input id="name" name="name" maxlength="96" value="<?= escape($filters['name']) ?>"></div>
             <div><label for="country">Country code</label>
-                <input id="country" name="country" maxlength="2" pattern="[A-Z]{2}" placeholder="US" value="<?= escape($filters['country']) ?>"></div>
+                <input id="country" name="country" maxlength="16" autocapitalize="characters" aria-describedby="country-help" placeholder="US" value="<?= escape($filters['country']) ?>"></div>
             <div><label for="country-basis">Country basis</label>
                 <select id="country-basis" name="country_basis">
-                    <?php foreach (['' => 'IP geolocation', 'registered' => 'IP registered country', 'operator' => 'ASN operator base'] as $value => $label): ?>
+                    <?php foreach (['' => 'Any displayed country'] + array_map(static fn (array $field): string => $field[1], COUNTRY_FIELDS) as $value => $label): ?>
                         <option value="<?= $value ?>" <?= $filters['country_basis'] === $value ? 'selected' : '' ?>><?= $label ?></option>
                     <?php endforeach ?>
-                </select></div>
+                </select>
+                <small class="hint" id="country-help">Choose a specific country source for a narrower match. IP country fields require local country data.</small></div>
             <div class="actions"><button>Filter</button><a class="button outline" href="<?= $global ? '?view=search' : '?image=' . escape($image['id']) ?>">Reset</a></div>
         </form>
         <?php if ($requests): ?>
@@ -78,10 +79,13 @@
                             <?php if ($request['as_category']): ?><div class="hint"><?= escape(str_replace('_', ' ', $request['as_category'])) ?><?= $request['network_role'] ? ' · ' . escape(str_replace('_', ' ', $request['network_role'])) : '' ?></div><?php endif ?>
                         </td>
                         <td>
-                            <?php if ($request['geo_country']): ?><div>IP location · <?= escape($request['geo_country']) ?></div><?php endif ?>
-                            <?php if ($request['registered_country']): ?><div>IP registered · <?= escape($request['registered_country']) ?></div><?php endif ?>
-                            <?php if ($request['operator_country']): ?><div>ASN operator · <?= escape($request['operator_country']) ?></div><?php endif ?>
-                            <?php if (!$request['geo_country'] && !$request['registered_country'] && !$request['operator_country']): ?>—<?php endif ?>
+                            <?php $hasCountry = false; ?>
+                            <?php foreach (COUNTRY_FIELDS as [$field, $label]): ?>
+                                <?php if (country_code($request[$field])): $hasCountry = true; ?>
+                                    <div><?= escape($label) ?> · <?= escape($request[$field]) ?></div>
+                                <?php endif ?>
+                            <?php endforeach ?>
+                            <?php if (!$hasCountry): ?>—<?php endif ?>
                         </td>
                         <td>
                             <?php if ($global): ?>
