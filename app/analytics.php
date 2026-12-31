@@ -3,10 +3,16 @@ declare(strict_types=1);
 
 defined('IMAGE_ANALYTICS') || exit;
 
+// Tier A verdicts. Unclassified, private, CGNAT and enterprise gateways are ambiguous.
+const VISITOR_CLASSES = [
+    'human' => ['residential_isp', 'mobile', 'business', 'education', 'government'],
+    'machine' => ['hosting', 'vpn', 'datacenter', 'tor', 'relay'],
+];
+
 function analytics_filters(): array
 {
     $filters = [];
-    foreach (['source', 'tag', 'type', 'asn', 'name', 'country', 'country_basis'] as $key) {
+    foreach (['source', 'tag', 'type', 'asn', 'name', 'country', 'country_basis', 'ip', 'class', 'q', 'from', 'to'] as $key) {
         $value = $_GET[$key] ?? '';
         if (!is_string($value) || strlen($value) > 480 || !mb_check_encoding($value, 'UTF-8')) {
             stop(403);
@@ -20,20 +26,63 @@ function analytics_filters(): array
         || !in_array($filters['country_basis'], ['', 'geo', 'registered', 'operator'], true)) {
         stop(403);
     }
+    if ($filters['class'] !== '' && !isset(VISITOR_CLASSES[$filters['class']])) {
+        stop(403);
+    }
+    if ($filters['ip'] !== '' && packed_ip($filters['ip']) === false) {
+        stop(403);
+    }
+    foreach (['from', 'to'] as $key) {
+        $date = $filters[$key];
+        if ($date !== '' && (!preg_match('/\A[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}\z/D', $date)
+            || !checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4)))) {
+            stop(403);
+        }
+    }
+    if ($filters['from'] !== '' && $filters['to'] !== '' && $filters['from'] > $filters['to']) {
+        stop(403);
+    }
     return $filters;
 }
 
-function analytics(PDO $db, string $image, array $filters, string $admin): array
+function analytics(PDO $db, string $image, array $filters, string $admin, bool $global = false): array
 {
-    $where = ['a.image_id = ?'];
-    $params = [$image];
+    $where = ['1 = 1'];
+    $params = [];
+    if ($image !== '') {
+        $where[] = 'a.image_id = ?';
+        $params[] = $image;
+    }
+    if ($filters['ip'] !== '') {
+        $where[] = 'v.ip = ?';
+        $params[] = packed_ip($filters['ip']);
+    }
+    if ($filters['class'] !== '') {
+        $types = VISITOR_CLASSES[$filters['class']];
+        $where[] = 'v.network_type IN (' . implode(',', array_fill(0, count($types), '?')) . ')';
+        array_push($params, ...$types);
+    }
+    if ($filters['q'] !== '') {
+        $where[] = 'GREATEST(LOCATE(?, i.name), LOCATE(?, CONVERT(a.source USING utf8mb4)),
+            LOCATE(?, INET6_NTOA(v.ip)), LOCATE(?, COALESCE(v.as_name, \'\')), LOCATE(?, a.user_agent), LOCATE(?, a.referrer)) > 0';
+        array_push($params, ...array_fill(0, 6, $filters['q']));
+    }
+    if ($filters['from'] !== '') {
+        $where[] = 'a.last_seen >= ?';
+        $params[] = $filters['from'];
+    }
+    if ($filters['to'] !== '') {
+        $where[] = 'a.last_seen <= ?';
+        $params[] = $filters['to'] . ' 23:59:59.999999';
+    }
     if ($filters['tag'] === 'untagged') {
         $where[] = "a.source = ''";
-    } elseif ($filters['source'] !== '') {
-        $where[] = 'a.source = ?';
-        $params[] = $filters['source'];
     } elseif ($filters['tag'] === 'tagged') {
         $where[] = "a.source <> ''";
+    }
+    if ($filters['source'] !== '') {
+        $where[] = 'a.source = ?';
+        $params[] = $filters['source'];
     }
     if ($filters['type'] !== '') {
         $where[] = 'v.network_type = ?';
@@ -63,7 +112,7 @@ function analytics(PDO $db, string $image, array $filters, string $admin): array
     if ($page === false) {
         stop(403);
     }
-    $joined = ' FROM visitor_images a JOIN visitors v ON v.id = a.visitor_id WHERE ' . implode(' AND ', $where);
+    $joined = ' FROM visitor_images a JOIN visitors v ON v.id = a.visitor_id JOIN images i ON i.id = a.image_id WHERE ' . implode(' AND ', $where);
     $db->beginTransaction();
     $count = $db->prepare('SELECT COUNT(DISTINCT a.visitor_id)' . $joined);
     $count->execute($params);
@@ -72,16 +121,34 @@ function analytics(PDO $db, string $image, array $filters, string $admin): array
     $offset = ($page - 1) * $limit;
     // Select one latest association per visitor, even when several sources match.
     $list = $db->prepare("SELECT * FROM (
-        SELECT v.*, a.first_seen, a.last_seen, a.source, a.user_agent, a.referrer,
+        SELECT v.*, a.image_id, i.name AS image_name, a.first_seen, a.last_seen, a.source, a.user_agent, a.referrer,
                MIN(a.first_seen) OVER (PARTITION BY v.id) AS earliest_seen,
-               ROW_NUMBER() OVER (PARTITION BY v.id ORDER BY a.last_seen DESC, a.source) AS rank_number
+               ROW_NUMBER() OVER (PARTITION BY v.id ORDER BY a.last_seen DESC, a.image_id, a.source) AS rank_number
         $joined
         ) ranked WHERE rank_number = 1 ORDER BY last_seen DESC, id DESC LIMIT $limit OFFSET $offset");
     $list->execute($params);
     $rows = $list->fetchAll(PDO::FETCH_ASSOC);
+    if ($global && $rows) {
+        $ids = array_column($rows, 'id');
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $contexts = $db->prepare("SELECT * FROM (
+            SELECT a.visitor_id, a.image_id, i.name, a.source, COUNT(*) OVER (PARTITION BY v.id) AS matches,
+                   ROW_NUMBER() OVER (PARTITION BY v.id ORDER BY a.last_seen DESC, a.image_id, a.source) AS position
+            $joined AND v.id IN ($placeholders)
+            ) context_rows WHERE position <= 5 ORDER BY visitor_id, position");
+        $contexts->execute([...$params, ...$ids]);
+        $byVisitor = [];
+        foreach ($contexts->fetchAll(PDO::FETCH_ASSOC) as $context) {
+            $byVisitor[$context['visitor_id']][] = $context;
+        }
+        foreach ($rows as &$row) {
+            $row['contexts'] = $byVisitor[$row['id']] ?? [];
+        }
+        unset($row);
+    }
     $db->commit();
 
-    $query = ['image' => $image] + array_filter($filters, static fn (string $value): bool => $value !== '');
+    $query = ($global ? ['view' => 'search'] : []) + ($image !== '' ? ['image' => $image] : []) + array_filter($filters, static fn (string $value): bool => $value !== '');
     $pageUrl = static fn (int $number): string => $admin . '?' . http_build_query($query + ['page' => $number], '', '&', PHP_QUERY_RFC3986);
     return [$rows, $total, $page > 1 ? $pageUrl($page - 1) : null,
         $offset + $limit < $total ? $pageUrl($page + 1) : null];

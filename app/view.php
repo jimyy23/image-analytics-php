@@ -12,6 +12,10 @@
 <header class="top"><div class="wrap bar">
     <a class="brand" href="<?= escape($admin) ?>">Image Analytics</a>
     <?php if ($authenticated): ?>
+        <nav class="actions" aria-label="Admin">
+            <a href="<?= escape($admin) ?>" <?= !$global && !$image ? 'aria-current="page"' : '' ?>>Images</a>
+            <a href="<?= escape($admin) ?>?view=search" <?= $global ? 'aria-current="page"' : '' ?>>Visitor search</a>
+        </nav>
         <form method="post" action="<?= escape($admin) ?>">
             <input type="hidden" name="csrf" value="<?= escape($csrf) ?>">
             <button class="outline" name="action" value="logout">Sign out</button>
@@ -38,6 +42,9 @@
             </form>
         <?php endif ?>
     </section>
+<?php elseif ($global): ?>
+    <h1>Visitor search</h1>
+    <?php require __DIR__ . '/visitor-results.php'; ?>
 <?php elseif (!$image): ?>
     <div class="list-heading"><h1>Images</h1><p class="muted"><?= number_format($globalVisitors) ?> distinct visitors across images</p></div>
     <details id="network-data" class="card dataset" <?= isset($_GET['network']) || ($_POST['action'] ?? '') === 'update_network' ? 'open' : '' ?>>
@@ -129,74 +136,7 @@
             <?php if ($errorMessage): ?><p class="error" role="alert"><?= escape($errorMessage) ?></p><?php endif ?>
         </form>
     </details>
-    <section class="card">
-        <div class="list-heading"><h2>Visitors</h2><p class="muted"><?= number_format($distinct) ?> distinct <?= $distinct === 1 ? 'visitor' : 'visitors' ?></p></div>
-        <form class="filter" method="get" action="<?= escape($admin) ?>">
-            <input type="hidden" name="image" value="<?= escape($image['id']) ?>">
-            <div><label for="source">UTM source</label>
-                <input list="configured-sources" name="source" id="source" maxlength="120" value="<?= escape($filters['source']) ?>" placeholder="Exact source">
-                <datalist id="configured-sources">
-                    <?php foreach ($allowedSources as $source): ?><option value="<?= escape($source) ?>"><?php endforeach ?>
-                </datalist></div>
-            <div><label for="tag">Tag status</label>
-                <select name="tag" id="tag">
-                    <?php foreach (['' => 'Any', 'untagged' => 'Untagged', 'tagged' => 'Tagged'] as $value => $label): ?>
-                        <option value="<?= $value ?>" <?= $filters['tag'] === $value ? 'selected' : '' ?>><?= $label ?></option>
-                    <?php endforeach ?>
-                </select></div>
-            <div><label for="type">Network type</label>
-                <select name="type" id="type"><option value="">Any</option>
-                    <?php foreach (NETWORK_TYPES as $value => $label): ?>
-                        <option value="<?= $value ?>" <?= $filters['type'] === $value ? 'selected' : '' ?>><?= $label ?></option>
-                    <?php endforeach ?>
-                </select></div>
-            <div><label for="asn">ASN number</label>
-                <input id="asn" name="asn" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" value="<?= escape($filters['asn']) ?>"></div>
-            <div><label for="name">ASN organization</label>
-                <input id="name" name="name" maxlength="96" value="<?= escape($filters['name']) ?>"></div>
-            <div><label for="country">Country code</label>
-                <input id="country" name="country" maxlength="2" pattern="[A-Z]{2}" placeholder="US" value="<?= escape($filters['country']) ?>"></div>
-            <div><label for="country-basis">Country basis</label>
-                <select id="country-basis" name="country_basis">
-                    <?php foreach (['' => 'IP geolocation', 'registered' => 'IP registered country', 'operator' => 'ASN operator base'] as $value => $label): ?>
-                        <option value="<?= $value ?>" <?= $filters['country_basis'] === $value ? 'selected' : '' ?>><?= $label ?></option>
-                    <?php endforeach ?>
-                </select></div>
-            <div class="actions"><button>Filter</button><a class="button outline" href="?image=<?= escape($image['id']) ?>">Clear</a></div>
-        </form>
-        <?php if ($requests): ?>
-            <div class="scroll"><table>
-                <thead><tr><th>Visitor</th><th>Network</th><th>Country</th><th>Last source</th><th>Seen (UTC)</th><th>Request details</th></tr></thead>
-                <tbody>
-                <?php foreach ($requests as $request): ?>
-                    <tr>
-                        <td><?= escape(inet_ntop($request['ip'])) ?></td>
-                        <td><strong><?= escape(NETWORK_TYPES[$request['network_type']] ?? 'Unknown') ?></strong>
-                            <?php if ($request['asn'] !== null): ?><div>AS<?= escape((string) $request['asn']) ?> <?= escape($request['as_name'] ?? '') ?></div><?php endif ?>
-                            <?php if ($request['as_category']): ?><div class="hint"><?= escape(str_replace('_', ' ', $request['as_category'])) ?><?= $request['network_role'] ? ' · ' . escape(str_replace('_', ' ', $request['network_role'])) : '' ?></div><?php endif ?>
-                        </td>
-                        <td>
-                            <?php if ($request['geo_country']): ?><div>IP location · <?= escape($request['geo_country']) ?></div><?php endif ?>
-                            <?php if ($request['registered_country']): ?><div>IP registered · <?= escape($request['registered_country']) ?></div><?php endif ?>
-                            <?php if ($request['operator_country']): ?><div>ASN operator · <?= escape($request['operator_country']) ?></div><?php endif ?>
-                            <?php if (!$request['geo_country'] && !$request['registered_country'] && !$request['operator_country']): ?>—<?php endif ?>
-                        </td>
-                        <td><?= escape($request['source'] === '' ? 'Untagged' : $request['source']) ?></td>
-                        <td><div>First · <?= escape(substr($request['earliest_seen'], 0, 19)) ?></div><div>Last · <?= escape(substr($request['last_seen'], 0, 19)) ?></div></td>
-                        <td><details><summary>Details</summary><p><?= escape($request['user_agent'] ?: '—') ?></p><p><?= escape($request['referrer'] ?: '—') ?></p></details></td>
-                    </tr>
-                <?php endforeach ?>
-                </tbody>
-            </table></div>
-            <nav class="actions" aria-label="Visitor pages">
-                <?php if ($previous): ?><a class="button outline" href="<?= escape($previous) ?>">Previous</a><?php endif ?>
-                <?php if ($next): ?><a class="button outline" href="<?= escape($next) ?>">Next</a><?php endif ?>
-            </nav>
-        <?php else: ?>
-            <p class="muted">No matching visitors.</p>
-            <?php if ($previous): ?><a class="button outline" href="<?= escape($previous) ?>">Previous</a><?php endif ?>
-        <?php endif ?>
-    </section>
+    <?php require __DIR__ . '/visitor-results.php'; ?>
     <form class="delete" method="post" action="<?= escape($admin) ?>" data-delete>
         <input type="hidden" name="csrf" value="<?= escape($csrf) ?>">
         <input type="hidden" name="image" value="<?= escape($image['id']) ?>">

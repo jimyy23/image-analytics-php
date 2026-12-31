@@ -82,3 +82,11 @@ Authentication uses the [WebAuthn Framework](https://github.com/web-auth/webauth
 ## Build the shared-hosting ZIP
 
 From a committed checkout, run `composer install --no-dev --prefer-dist --classmap-authoritative`, then `./scripts/package.sh`. The script writes `dist/image-analytics-directadmin.zip` and uses the committed configuration template.
+
+## Visitor search
+
+Open **Visitor search** in the admin navigation to search across images and campaigns, including untagged traffic. Text search matches the image title, source, IP text, ASN organization, latest user agent and latest referrer. Advanced filters combine on the same image/source association. The UTC date range is inclusive and applies to the association's **last seen** timestamp. The app retains first and last seen times and cannot reconstruct visits between them.
+
+Results count each matching canonical IP once. Every row shows up to five matching image/source associations, newest first. Human and Machine use local OpenASN network verdicts as a heuristic for likely traffic type. Human covers residential ISP, mobile, business, education and government. Machine covers hosting, datacenter, VPN, Tor and relay where those verdicts are available. Unknown, private, carrier-grade NAT and ambiguous enterprise gateways appear only in the unfiltered classification view. Network labels cannot determine who or what sent an individual request.
+
+IP and ASN links open BGP Tools or IPFinal in a new tab. The app sends no third-party lookup requests. Visiting a link shares the selected address or ASN with that provider.

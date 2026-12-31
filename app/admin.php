@@ -156,9 +156,16 @@ session_write_close();
 $image = null;
 $requests = [];
 $images = [];
+$global = $authenticated && ($_GET['view'] ?? '') === 'search';
 
 if ($authenticated) {
-    if (isset($_GET['image'])) {
+    if ($global) {
+        $selected = ($_GET['image'] ?? '') === '' ? '' : image_id($_GET['image']);
+        $allowedSources = [];
+        $filters = analytics_filters();
+        $imageOptions = $db->query('SELECT id, name FROM images ORDER BY name, id')->fetchAll(PDO::FETCH_ASSOC);
+        [$requests, $distinct, $previous, $next] = analytics($db, $selected, $filters, $admin, true);
+    } elseif (isset($_GET['image'])) {
         $selected = image_id($_GET['image']);
         $find = $db->prepare('SELECT id, name, mime, created_at FROM images WHERE id = ?');
         $find->execute([$selected]);

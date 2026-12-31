@@ -163,6 +163,21 @@ async function run() {
         assert.equal((await request.get(plain)).status(), 403);
         assert.equal((await request.get(imageURL.href)).status(), 200);
 
+        await page.getByRole('link', {name: 'Visitor search'}).click();
+        await page.getByRole('heading', {name: 'Visitor search'}).waitFor();
+        await page.getByLabel('Search visitor activity').fill(title);
+        await page.getByRole('button', {name: 'Filter', exact: true}).click();
+        await page.getByText('1 distinct visitor', {exact: true}).waitFor();
+        assert.equal(await page.locator('tbody tr').count(), 1);
+        assert.equal(await page.locator('tbody .result-context li').count(), 3);
+        const bgp = page.getByRole('link', {name: 'BGP Tools'});
+        assert.match(await bgp.getAttribute('href'), /^https:\/\/bgp\.tools\/prefix\/.+#dns$/);
+        assert.equal(await bgp.getAttribute('rel'), 'noopener noreferrer');
+        assert.match(await page.getByRole('link', {name: 'IPFinal'}).getAttribute('href'), /^https:\/\/ipfinal\.com\/ip\?q=/);
+        await page.getByLabel('Visitor classification').selectOption('human');
+        await page.getByRole('button', {name: 'Filter', exact: true}).click();
+        await page.getByText('0 distinct visitors', {exact: true}).waitFor();
+
         if (process.env.TEST_PERSISTENCE_FILE) {
             writeFileSync(process.env.TEST_PERSISTENCE_FILE, JSON.stringify({url: imageURL.href, body: (await image.body()).toString('base64')}));
             return;
@@ -170,6 +185,8 @@ async function run() {
 
         await page.getByRole('button', {name: 'Sign out'}).click();
         await page.getByRole('heading', {name: 'Sign in'}).waitFor();
+        const loggedOutSearch = await request.get(origin + admin + '?view=search');
+        assert.doesNotMatch(await loggedOutSearch.text(), /Search visitor activity|Example &lt;b&gt;/);
         assert.equal(await page.getByLabel('Setup token').count(), 0);
         const loginCsrf = await form.getAttribute('data-csrf');
         const replay = await request.post(endpoint, {
