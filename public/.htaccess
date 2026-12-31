@@ -1,0 +1,9 @@
+Options -Indexes -MultiViews
+DirectorySlash Off
+AcceptPathInfo Off
+RewriteEngine On
+RewriteRule ^ - [E=APP_PEER:%{CONN_REMOTE_ADDR}]
+RewriteRule ^index\.php$ - [END]
+RewriteRule ^ index.php [END]
+ErrorDocument 403 /index.php
+ErrorDocument 404 /index.php

@@ -1,0 +1,17 @@
+{
+    "name": "image-analytics/app",
+    "type": "project",
+    "require": {
+        "php": "^8.2",
+        "ext-fileinfo": "*",
+        "ext-gd": "*",
+        "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "ext-pdo_mysql": "*",
+        "web-auth/webauthn-lib": "^5.4"
+    },
+    "config": {
+        "platform": {"php": "8.2.0"},
+        "sort-packages": true
+    }
+}
