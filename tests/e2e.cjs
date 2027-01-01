@@ -200,6 +200,11 @@ async function run() {
         assert.match(await bgp.getAttribute('href'), /^https:\/\/bgp\.tools\/prefix\/.+#dns$/);
         assert.equal(await bgp.getAttribute('rel'), 'noopener noreferrer');
         assert.match(await page.getByRole('link', {name: 'IPFinal'}).getAttribute('href'), /^https:\/\/ipfinal\.com\/ip\?q=/);
+        const iplark = page.getByRole('link', {name: 'IPLark'});
+        const visitorIp = await page.locator('tbody tr td strong').first().textContent();
+        assert.equal(await iplark.getAttribute('href'), 'https://iplark.com/' + visitorIp);
+        assert.equal(await iplark.getAttribute('target'), '_blank');
+        assert.equal(await iplark.getAttribute('rel'), 'noopener noreferrer');
         await page.getByLabel('Visitor classification').selectOption('human');
         await page.getByRole('button', {name: 'Filter', exact: true}).click();
         await page.getByText('0 distinct visitors', {exact: true}).waitFor();

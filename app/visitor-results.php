@@ -78,6 +78,7 @@
                                 <div class="lookup-links">
                                     <a href="https://bgp.tools/prefix/<?= escape($ip) ?>#dns" target="_blank" rel="noopener noreferrer">BGP Tools</a>
                                     <a href="https://ipfinal.com/ip?q=<?= rawurlencode($ip) ?>" target="_blank" rel="noopener noreferrer">IPFinal</a>
+                                    <a href="https://iplark.com/<?= escape($ip) ?>" target="_blank" rel="noopener noreferrer">IPLark</a>
                                 </div>
                             <?php endif ?>
                         </td>

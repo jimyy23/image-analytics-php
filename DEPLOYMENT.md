@@ -89,7 +89,7 @@ Open **Visitor search** in the admin navigation to search across images and camp
 
 Results count each matching canonical IP once. Every row shows up to five matching image/source associations, newest first. Human and Machine use local OpenASN network verdicts as a heuristic for likely traffic type. Human covers residential ISP, mobile, business, education and government. Machine covers hosting, datacenter, VPN, Tor and relay where those verdicts are available. Unknown, private, carrier-grade NAT and ambiguous enterprise gateways appear only in the unfiltered classification view. Network labels cannot determine who or what sent an individual request.
 
-IP and ASN links open BGP Tools or IPFinal in a new tab. The app sends no third-party lookup requests. Visiting a link shares the selected address or ASN with that provider.
+IP links open BGP Tools, IPFinal or IPLark and ASN links open BGP Tools, each in a new tab. The app sends no third-party lookup requests. Visiting a link shares the selected address or ASN with that provider.
 
 ## Screenshots, cropping and image privacy
 
