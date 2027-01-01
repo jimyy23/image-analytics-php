@@ -65,6 +65,23 @@ OpenASN supplies verdict, ASN, organization, ASN category, routing role and, whe
 
 [OpenASN build artifacts](https://github.com/openasn/openasn/releases/tag/latest) · [OpenASN export contract](https://github.com/openasn/openasn/blob/main/EXPORT_FORMATS.md) · [MaxMind country fields](https://dev.maxmind.com/geoip/docs/databases/city-and-country/)
 
+## Optional MaxMind GeoLite data
+
+GeoLite2-City and GeoLite2-ASN add MaxMind location, ASN, organization and matched networks to visitors. They are stored and labeled separately from Cloudflare and OpenASN data, which they never replace. The Human/Machine filter stays on OpenASN. Lookups read local files and no visitor address is sent to MaxMind.
+
+For an existing deployment, back up the database, then import `migrations/2.7.0-maxmind.sql` before installing v2.7.0. This is required even if you do not use MaxMind. It only creates a new table.
+
+Create a free GeoLite account and license key, then set `APP_MAXMIND_ACCOUNT_ID` and `APP_MAXMIND_LICENSE_KEY`, or `maxmind_account_id` and `maxmind_license_key` in your private `config.php`. Never commit them. Leave them empty to disable downloads.
+
+Databases are kept in the `maxmind` directory under the private network-data directory. Updates check the build date first, download over HTTPS, verify the published SHA-256 and replace files atomically. A failed download keeps the current file. As the GeoLite license requires superseded copies to be destroyed within 30 days, a database older than 30 days is no longer used and is deleted at the next update. Each run also fills visitors that lack results for the installed builds. It resumes safely if interrupted. Visitor image requests never download anything.
+
+- **Docker and Easypanel:** the container runs the updater after startup and every six hours (every 15 minutes after a failure). No extra setup is needed.
+- **Shared hosting:** add a daily cron job in DirectAdmin, adjusting the PHP binary and path: `/usr/local/bin/php /home/USER/domains/DOMAIN/image-analytics-private/app/maxmind-cron.php`. Run it as the account that serves PHP. Without cron, use **Network data → Update MaxMind GeoLite** at least every few weeks.
+
+This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com. Use is subject to the [GeoLite End User License Agreement](https://www.maxmind.com/en/geolite/eula). Geolocation is approximate and must not be used to identify a household, individual or street address. Do not redistribute the database files.
+
+[Updating databases](https://dev.maxmind.com/geoip/updating-databases/)
+
 ## Upgrade from v1.0.0
 
 1. Stop public traffic and writes. Back up the entire v1 database and keep an untouched copy until verification. Prepare the private uploads volume or directory and install the new code and dependencies while traffic stays offline.

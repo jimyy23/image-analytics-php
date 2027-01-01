@@ -46,7 +46,15 @@
             <div><label for="asn">ASN number</label>
                 <input id="asn" name="asn" inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" value="<?= escape($filters['asn']) ?>"></div>
             <div><label for="name">ASN organization</label>
-                <input id="name" name="name" maxlength="96" value="<?= escape($filters['name']) ?>"></div>
+                <input id="name" name="name" maxlength="128" value="<?= escape($filters['name']) ?>"></div>
+            <div><label for="asn-basis">ASN source</label>
+                <select id="asn-basis" name="asn_basis">
+                    <?php foreach (['' => 'Any'] + ASN_SOURCES as $value => $label): ?>
+                        <option value="<?= $value ?>" <?= $filters['asn_basis'] === $value ? 'selected' : '' ?>><?= $label ?></option>
+                    <?php endforeach ?>
+                </select></div>
+            <div><label for="network">Network (IP or CIDR)</label>
+                <input id="network" name="network" maxlength="49" placeholder="192.0.2.0/24" value="<?= escape($filters['network']) ?>"></div>
             <div><label for="country">Country code</label>
                 <input id="country" name="country" maxlength="16" autocapitalize="characters" aria-describedby="country-help" placeholder="US" value="<?= escape($filters['country']) ?>"></div>
             <div><label for="country-basis">Country basis</label>
@@ -56,12 +64,18 @@
                     <?php endforeach ?>
                 </select>
                 <small class="hint" id="country-help">Choose a specific country source for a narrower match. IP country fields require local country data.</small></div>
-            <div><label for="city">Cloudflare city</label>
+            <div><label for="city">City</label>
                 <input id="city" name="city" maxlength="128" value="<?= escape($filters['city']) ?>"></div>
-            <div><label for="continent">Cloudflare continent</label>
+            <div><label for="continent">Continent</label>
                 <select id="continent" name="continent">
                     <?php foreach (['' => 'Any', 'AF' => 'Africa', 'AN' => 'Antarctica', 'AS' => 'Asia', 'EU' => 'Europe', 'NA' => 'North America', 'OC' => 'Oceania', 'SA' => 'South America'] as $value => $label): ?>
                         <option value="<?= $value ?>" <?= $filters['continent'] === $value ? 'selected' : '' ?>><?= $label ?></option>
+                    <?php endforeach ?>
+                </select></div>
+            <div><label for="location-basis">City and continent source</label>
+                <select id="location-basis" name="location_basis">
+                    <?php foreach (['' => 'Any'] + LOCATION_SOURCES as $value => $label): ?>
+                        <option value="<?= $value ?>" <?= $filters['location_basis'] === $value ? 'selected' : '' ?>><?= $label ?></option>
                     <?php endforeach ?>
                 </select></div>
             <div class="actions"><button>Filter</button><a class="button outline" href="<?= $global ? '?view=search' : '?image=' . escape($image['id']) ?>">Reset</a></div>
@@ -86,6 +100,13 @@
                             <?php $asn = filter_var($request['asn'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 4294967295]]); ?>
                             <?php if ($asn !== false): ?><div><a class="lookup-link" href="https://bgp.tools/as/<?= $asn ?>#prefixes" target="_blank" rel="noopener noreferrer">AS<?= $asn ?></a> <?= escape($request['as_name'] ?? '') ?></div><?php endif ?>
                             <?php if ($request['as_category']): ?><div class="hint"><?= escape(str_replace('_', ' ', $request['as_category'])) ?><?= $request['network_role'] ? ' · ' . escape(str_replace('_', ' ', $request['network_role'])) : '' ?></div><?php endif ?>
+                            <?php if ($request['mm_asn_network'] !== null): ?>
+                                <details><summary>MaxMind ASN</summary>
+                                    <?php if ($request['mm_asn'] !== null): ?><div><a class="lookup-link" href="https://bgp.tools/as/<?= (int) $request['mm_asn'] ?>#prefixes" target="_blank" rel="noopener noreferrer">AS<?= (int) $request['mm_asn'] ?></a></div><?php endif ?>
+                                    <?php if ($request['mm_as_org'] !== null): ?><div><?= escape($request['mm_as_org']) ?></div><?php endif ?>
+                                    <div class="hint">Network · <?= escape($request['mm_asn_network']) ?></div>
+                                </details>
+                            <?php endif ?>
                         </td>
                         <td>
                             <?php $hasCountry = false; ?>
@@ -104,6 +125,23 @@
                                         <?php endif ?>
                                     <?php endforeach ?>
                                     <div class="hint">Observed <?= escape($request['cf_observed_at']) ?> UTC</div>
+                                </details>
+                            <?php endif ?>
+                            <?php if ($request['mm_city_network'] !== null): $hasCountry = true; ?>
+                                <details><summary>MaxMind location<?= $request['mm_city'] !== null ? ' · ' . escape($request['mm_city']) : '' ?></summary>
+                                    <?php foreach (['mm_city' => 'City', 'mm_subdivisions' => 'Subdivisions', 'mm_subdivision_codes' => 'Subdivision codes',
+                                        'mm_postal_code' => 'Postal code', 'mm_continent' => 'Continent', 'mm_latitude' => 'Latitude',
+                                        'mm_longitude' => 'Longitude', 'mm_accuracy_radius' => 'Accuracy radius (km)', 'mm_time_zone' => 'Time zone',
+                                        'mm_city_network' => 'Network', 'mm_city_geoname_id' => 'City GeoName ID',
+                                        'mm_subdivision_geoname_ids' => 'Subdivision GeoName IDs', 'mm_country_geoname_id' => 'Country GeoName ID',
+                                        'mm_registered_geoname_id' => 'Registered country GeoName ID',
+                                        'mm_represented_geoname_id' => 'Represented country GeoName ID',
+                                        'mm_continent_geoname_id' => 'Continent GeoName ID'] as $key => $label): ?>
+                                        <?php if ($request[$key] !== null): ?>
+                                            <div><?= escape($label) ?> · <?= escape((string) $request[$key]) ?></div>
+                                        <?php endif ?>
+                                    <?php endforeach ?>
+                                    <div class="hint">Approximate. Database built <?= escape(gmdate('Y-m-d', (int) $request['mm_city_build'])) ?></div>
                                 </details>
                             <?php endif ?>
                             <?php if (!$hasCountry): ?>—<?php endif ?>
@@ -136,4 +174,5 @@
             <p class="muted">No matching visitors.</p>
             <?php if ($previous): ?><a class="button outline" href="<?= escape($previous) ?>">Previous</a><?php endif ?>
         <?php endif ?>
+        <p class="hint">This product includes GeoLite Data created by MaxMind, available from <a class="lookup-link" href="https://www.maxmind.com" target="_blank" rel="noopener noreferrer">https://www.maxmind.com</a>.</p>
     </section>

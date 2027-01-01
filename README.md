@@ -6,6 +6,7 @@ Host JPEG, PNG, and WebP images and see which IP addresses request them. A singl
 - Private previews leave analytics unchanged. Image bytes live on a private filesystem and MySQL stores metadata and deduplicated visitor analytics.
 - Images are re-encoded from pixels. Uploads accept up to 5 MiB and 12 megapixels.
 - The admin can fetch OpenASN builds, refresh visitors, and filter by source, network type, ASN and country.
+- Optional MaxMind GeoLite databases add city, ASN and network details, looked up locally. This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com.
 
 Use [Docker Compose or the DirectAdmin ZIP](DEPLOYMENT.md) to deploy. The shared-hosting release includes production PHP dependencies.
 

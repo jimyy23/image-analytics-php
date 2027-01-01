@@ -19,3 +19,6 @@ RUN install -d -m 0700 -o www-data -g www-data network-data uploads
 COPY app/ app/
 COPY migrations/ migrations/
 COPY public/ /var/www/html/
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/app-entrypoint
+ENTRYPOINT ["app-entrypoint"]
+CMD ["apache2-foreground"]

@@ -62,6 +62,17 @@
         <?php if (($_POST['action'] ?? '') === 'update_network' && $errorMessage): ?>
             <p class="error" role="alert"><?= escape($errorMessage) ?></p>
         <?php endif ?>
+        <?php if ($maxmindConfigured || $maxmindBuilds): ?>
+            <?php foreach (MAXMIND_EDITIONS as $kind => $edition): ?>
+                <p class="hint"><?= $edition ?> · <?= isset($maxmindBuilds[$kind]) ? 'built ' . escape($maxmindBuilds[$kind]) : 'not installed' ?><?php
+                    $state = $maxmindState[$edition] ?? []; ?><?= isset($state['checked_at']) ? ' · checked ' . escape(gmdate('Y-m-d H:i', (int) $state['checked_at'])) . ' UTC' : '' ?><?= isset($state['error']) ? ' · ' . escape((string) $state['error']) : '' ?></p>
+            <?php endforeach ?>
+            <form method="post" action="<?= escape($admin) ?>">
+                <input type="hidden" name="csrf" value="<?= escape($csrf) ?>">
+                <button class="outline" name="action" value="update_maxmind">Update MaxMind GeoLite</button>
+            </form>
+            <p class="hint">This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com.</p>
+        <?php endif ?>
     </details>
     <section class="card">
         <h2>Upload an image</h2>

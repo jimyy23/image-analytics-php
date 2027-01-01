@@ -61,10 +61,17 @@ function serve_image(PDO $db, string $id, string $method, string $source, array 
     }
     $file = open_image($config, $id);
     $ip = packed_ip(client_ip($config['cloudflare'], $config['traefik_service'] ?? '', $verified));
-    if ($ip !== false) {
-        track_visitor($db, $id, $source, $ip, $config, $verified);
-    }
+    $added = $ip !== false ? track_visitor($db, $id, $source, $ip, $config, $verified) : null;
     $db->commit();
+    if ($added !== null) {
+        // Optional local enrichment. It must never prevent the image from being served.
+        try {
+            require_once __DIR__ . '/maxmind.php';
+            maxmind_save($db, maxmind_readers($config), $added, $ip);
+        } catch (Throwable $error) {
+            error_log('Image Analytics MaxMind enrichment failed: ' . get_class($error));
+        }
+    }
     send_image($image['mime'], $file, $method);
 }
 

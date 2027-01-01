@@ -63,6 +63,7 @@ if ($path === "$admin/passkey") {
 require __DIR__ . '/images.php';
 require __DIR__ . '/visitors.php';
 require __DIR__ . '/network.php';
+require __DIR__ . '/maxmind.php';
 require __DIR__ . '/analytics.php';
 if ($path === "$admin/preview") {
     if (!$authenticated || $method !== 'GET') {
@@ -140,6 +141,19 @@ if ($method === 'POST') {
                 exit;
             }
             break;
+        case 'update_maxmind':
+            session_write_close();
+            ignore_user_abort(true);
+            set_time_limit(420);
+            $started = time();
+            $problems = maxmind_update($config);
+            $complete = maxmind_backfill($db, maxmind_readers($config), $started + 240);
+            session_start();
+            $_SESSION['notice'] = $problems ? implode(' ', $problems)
+                : ($complete ? 'MaxMind data is up to date.' : 'Databases updated. Run the update again to finish older visitors.');
+            session_write_close();
+            header('Location: ' . $admin . '?network=1#network-data', true, 303);
+            exit;
         case 'delete':
             if (!delete_image($db, $config, image_id($_POST['image'] ?? null))) {
                 $_SESSION['notice'] = 'The image was removed from the site. Its private file could not be deleted.';
@@ -180,6 +194,9 @@ if ($authenticated) {
     } else {
         $datasetStatus = $db->query('SELECT build_id, country_build, installed_at FROM network_dataset WHERE singleton = 1')
             ->fetch(PDO::FETCH_ASSOC);
+        $maxmindConfigured = maxmind_credentials($config) !== null;
+        $maxmindState = maxmind_state($config);
+        $maxmindBuilds = array_map(static fn ($reader): string => gmdate('Y-m-d', $reader->metadata()->buildEpoch), maxmind_readers($config));
         $globalVisitors = (int) $db->query('SELECT COUNT(DISTINCT visitor_id) FROM visitor_images')->fetchColumn();
         $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1_000_000]]);
         if ($page === false) {

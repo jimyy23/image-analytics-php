@@ -14,12 +14,39 @@ const COUNTRY_FIELDS = [
     'geo' => ['geo_country', 'IP geolocation'],
     'registered' => ['registered_country', 'IP registered country'],
     'operator' => ['operator_country', 'ASN operator base'],
+    'maxmind' => ['mm_country', 'MaxMind IP geolocation'],
+    'maxmind_registered' => ['mm_registered_country', 'MaxMind registered country'],
+    'maxmind_represented' => ['mm_represented_country', 'MaxMind represented country'],
 ];
+const LOCATION_SOURCES = ['cloudflare' => 'Cloudflare', 'maxmind' => 'MaxMind'];
+const ASN_SOURCES = ['openasn' => 'OpenASN', 'maxmind' => 'MaxMind'];
+
+/** Inclusive address range for an IP or CIDR. */
+function network_range(string $value): ?array
+{
+    [$address, $prefix] = array_pad(explode('/', $value, 2), 2, null);
+    $ip = @inet_pton($address);
+    if ($ip === false) {
+        return null;
+    }
+    $bits = strlen($ip) * 8;
+    if ($prefix !== null && (!preg_match('/\A[0-9]{1,3}\z/D', $prefix) || (int) $prefix > $bits)) {
+        return null;
+    }
+    $prefix = $prefix === null ? $bits : (int) $prefix;
+    $low = $high = '';
+    foreach (str_split($ip) as $index => $byte) {
+        $mask = 0xff << (8 - max(0, min(8, $prefix - $index * 8))) & 0xff;
+        $low .= chr(ord($byte) & $mask);
+        $high .= chr(ord($byte) & $mask | ~$mask & 0xff);
+    }
+    return [$low, $high];
+}
 
 function analytics_filters(): array
 {
     $filters = [];
-    foreach (['source', 'tag', 'type', 'asn', 'name', 'country', 'country_basis', 'city', 'continent', 'ip', 'class', 'q', 'from', 'to'] as $key) {
+    foreach (['source', 'tag', 'type', 'asn', 'name', 'country', 'country_basis', 'city', 'continent', 'location_basis', 'asn_basis', 'network', 'ip', 'class', 'q', 'from', 'to'] as $key) {
         $value = $_GET[$key] ?? '';
         if (!is_string($value) || strlen($value) > 480 || !mb_check_encoding($value, 'UTF-8')) {
             stop(403);
@@ -29,6 +56,12 @@ function analytics_filters(): array
     $filters['country'] = strtoupper(trim($filters['country'], " \t\r\n"));
     $filters['continent'] = strtoupper(trim($filters['continent']));
     $filters['city'] = trim($filters['city']);
+    $filters['network'] = trim($filters['network']);
+    if (($filters['location_basis'] !== '' && !isset(LOCATION_SOURCES[$filters['location_basis']]))
+        || ($filters['asn_basis'] !== '' && !isset(ASN_SOURCES[$filters['asn_basis']]))
+        || ($filters['network'] !== '' && !network_range($filters['network']))) {
+        stop(403);
+    }
     if ($filters['continent'] !== '' && !in_array($filters['continent'], ['AF', 'AN', 'AS', 'EU', 'NA', 'OC', 'SA'], true)) {
         stop(403);
     }
@@ -77,8 +110,10 @@ function analytics(PDO $db, string $image, array $filters, string $admin, bool $
     }
     if ($filters['q'] !== '') {
         $where[] = 'GREATEST(LOCATE(?, i.name), LOCATE(?, CONVERT(a.source USING utf8mb4)),
-            LOCATE(?, INET6_NTOA(v.ip)), LOCATE(?, COALESCE(v.as_name, \'\')), LOCATE(?, a.user_agent), LOCATE(?, a.referrer)) > 0';
-        array_push($params, ...array_fill(0, 6, $filters['q']));
+            LOCATE(?, INET6_NTOA(v.ip)), LOCATE(?, COALESCE(v.as_name, \'\')), LOCATE(?, a.user_agent), LOCATE(?, a.referrer),
+            LOCATE(?, COALESCE(mm.mm_as_org, \'\')), LOCATE(?, COALESCE(mm.mm_city, \'\')),
+            LOCATE(?, COALESCE(mm.mm_city_network, \'\')), LOCATE(?, COALESCE(mm.mm_asn_network, \'\'))) > 0';
+        array_push($params, ...array_fill(0, 10, $filters['q']));
     }
     if ($filters['from'] !== '') {
         $where[] = 'a.last_seen >= ?';
@@ -101,21 +136,28 @@ function analytics(PDO $db, string $image, array $filters, string $admin, bool $
         $where[] = 'v.network_type = ?';
         $params[] = $filters['type'];
     }
+    // Each filter matches any selected source. Sources are never merged.
+    $either = static function (array $columns, string $basis, string $test, mixed $value) use (&$where, &$params): void {
+        $selected = $basis === '' ? array_values($columns) : [$columns[$basis]];
+        $where[] = '(' . implode(' OR ', array_map(static fn (string $column): string => sprintf($test, $column), $selected)) . ')';
+        array_push($params, ...array_fill(0, count($selected), $value));
+    };
     if ($filters['asn'] !== '') {
-        $where[] = 'v.asn = ?';
-        $params[] = (int) $filters['asn'];
+        $either(['openasn' => 'v.asn', 'maxmind' => 'mm.mm_asn'], $filters['asn_basis'], '%s = ?', (int) $filters['asn']);
     }
     if ($filters['name'] !== '') {
-        $where[] = 'LOCATE(?, v.as_name) > 0';
-        $params[] = $filters['name'];
+        $either(['openasn' => 'v.as_name', 'maxmind' => 'mm.mm_as_org'], $filters['asn_basis'], 'LOCATE(?, %s) > 0', $filters['name']);
     }
     if ($filters['city'] !== '') {
-        $where[] = 'cf.cf_city = ?';
-        $params[] = $filters['city'];
+        $either(['cloudflare' => 'cf.cf_city', 'maxmind' => 'mm.mm_city'], $filters['location_basis'], '%s = ?', $filters['city']);
     }
     if ($filters['continent'] !== '') {
-        $where[] = 'cf.cf_continent = ?';
-        $params[] = $filters['continent'];
+        $either(['cloudflare' => 'cf.cf_continent', 'maxmind' => 'mm.mm_continent'], $filters['location_basis'], '%s = ?', $filters['continent']);
+    }
+    if ($filters['network'] !== '') {
+        [$low, $high] = network_range($filters['network']);
+        $where[] = '(LENGTH(v.ip) = ? AND v.ip >= ? AND v.ip <= ?)';
+        array_push($params, strlen($low), $low, $high);
     }
     if ($filters['country'] !== '') {
         $fields = $filters['country_basis'] === ''
@@ -131,7 +173,7 @@ function analytics(PDO $db, string $image, array $filters, string $admin, bool $
     if ($page === false) {
         stop(403);
     }
-    $joined = ' FROM visitor_images a JOIN visitors v ON v.id = a.visitor_id JOIN images i ON i.id = a.image_id LEFT JOIN visitor_cloudflare cf ON cf.visitor_id = v.id WHERE ' . implode(' AND ', $where);
+    $joined = ' FROM visitor_images a JOIN visitors v ON v.id = a.visitor_id JOIN images i ON i.id = a.image_id LEFT JOIN visitor_cloudflare cf ON cf.visitor_id = v.id LEFT JOIN visitor_maxmind mm ON mm.mm_visitor_id = v.id WHERE ' . implode(' AND ', $where);
     $db->beginTransaction();
     $count = $db->prepare('SELECT COUNT(DISTINCT a.visitor_id)' . $joined);
     $count->execute($params);
@@ -140,7 +182,7 @@ function analytics(PDO $db, string $image, array $filters, string $admin, bool $
     $offset = ($page - 1) * $limit;
     // Select one latest association per visitor, even when several sources match.
     $list = $db->prepare("SELECT * FROM (
-        SELECT v.*, cf.*, a.image_id, i.name AS image_name, a.first_seen, a.last_seen, a.source, a.user_agent, a.referrer,
+        SELECT v.*, cf.*, mm.*, a.image_id, i.name AS image_name, a.first_seen, a.last_seen, a.source, a.user_agent, a.referrer,
                MIN(a.first_seen) OVER (PARTITION BY v.id) AS earliest_seen,
                ROW_NUMBER() OVER (PARTITION BY v.id ORDER BY a.last_seen DESC, a.image_id, a.source) AS rank_number
         $joined

@@ -20,4 +20,7 @@ return [
     'upload_dir' => getenv('APP_UPLOAD_DIR') ?: __DIR__ . '/uploads',
     'dataset_dir' => getenv('APP_DATASET_DIR') ?: __DIR__ . '/network-data',
     'country_database' => getenv('APP_COUNTRY_DATABASE') ?: '',
+    // Optional free GeoLite account. Keep real values out of version control.
+    'maxmind_account_id' => getenv('APP_MAXMIND_ACCOUNT_ID') ?: '',
+    'maxmind_license_key' => getenv('APP_MAXMIND_LICENSE_KEY') ?: '',
 ];
